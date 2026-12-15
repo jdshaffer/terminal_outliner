@@ -1,4 +1,4 @@
-# outline.py  (A terminal-based outliner)
+# outliner.py  (A terminal-based outliner)
 
 A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, keyboard-driven tree manipulation, branch folding, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
 
@@ -16,7 +16,7 @@ A lightweight, dependency-free terminal outliner written in standard Python 3. D
 
 ## Installation
 
-Clone the repository or download `outline.py` directly:
+Clone the repository or download `outliner.py` directly:
 
 ```bash
 git clone [https://github.com/](https://github.com/)<your-username>/<your-repo-name>.git
@@ -29,29 +29,29 @@ cd <your-repo-name>
 
 Start a new blank outline:
 ```bash
-python3 outline.py
+python3 outliner.py
 ```
 
 Open an existing file (or create a new file with that name on save):
 ```bash
-python3 outline.py notes.txt
-python3 outline.py project.opml
+python3 outliner.py notes.txt
+python3 outliner.py project.opml
 ```
 
 ### Headless CLI Conversion (for Bash scripts)
 
 Convert between `.txt` and `.opml` without launching the terminal UI:
 ```bash
-python3 outline.py notes.txt --export project.opml
-python3 outline.py project.opml --export notes.txt
+python3 outliner.py notes.txt --export project.opml
+python3 outliner.py project.opml --export notes.txt
 ```
 
 Display command-line options:
 ```bash
-python3 outline.py --help
+python3 outliner.py --help
 ```
 
-*(Optional: run `chmod +x outline.py` once if you prefer executing `./outline.py` directly.)*
+*(Optional: run `chmod +x outliner.py` once if you prefer executing `./outliner.py` directly.)*
 
 ## Keyboard Shortcuts
 
@@ -92,7 +92,7 @@ Format detection is automatic based on the file extension (`.opml` vs. any other
   - `▾` Expanded branch with visible children
   - `▸` Collapsed branch (children hidden)
   - `•` Leaf item (no children)
-- **macOS Terminal.app:** By default, Terminal.app intercepts `Shift + ↑` and `Shift + ↓` to scroll the window buffer. To pass them to `outline.py`, open **Terminal → Settings → Profiles → Keyboard** and map:
+- **macOS Terminal.app:** By default, Terminal.app intercepts `Shift + ↑` and `Shift + ↓` to scroll the window buffer. To pass them to `outliner.py`, open **Terminal → Settings → Profiles → Keyboard** and map:
   - `Shift + Cursor Up` → `\033[1;2A`
   - `Shift + Cursor Down` → `\033[1;2B`
 
