@@ -6,7 +6,7 @@ A lightweight, dependency-free terminal outliner written in standard Python 3. D
 
 - **Zero external dependencies:** Uses only Python's built-in standard library (`curses`, `xml.etree.ElementTree`, `copy`, `os`, `sys`).
 - **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, delete entire branches with `Ctrl+D`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
-- **Keyboard-first tree structure:** Reorder, indent, outdent, and fold entire branches without leaving the home row and arrow keys.
+- **Unified `Ctrl` + `Tab` tree controls:** Move, indent, outdent, and fold branches consistently without shifting between modifier keys.
 - **Persistent fold state:** Collapsed and expanded branches are preserved in both `.txt` (`+ ` / `- ` markers) and `.opml` (OPML 2.0 `<expansionState>`).
 - **Built-in shortcut reference:** Press `Ctrl+K` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
 - **OPML & tab-indented TXT support:** Open, save, and export between `.opml` (2.0) and tab-indented `.txt` files—both interactively and via CLI flags for Bash scripts.
@@ -73,10 +73,10 @@ Press **`Ctrl + K`** (or **`F1`**) at any time while running `outliner.py` to vi
 ### Branch & Tree Structure
 | Key | Action |
 | :--- | :--- |
-| `Shift + ↑` / `Shift + ↓` | Move current branch (item + children) up or down among siblings |
-| `Shift + →` | Reveal children if branch is collapsed; otherwise indent branch under previous sibling |
-| `Shift + ←` | Collapse children if branch is expanded; otherwise un-indent branch one level up |
-| `Tab` / `Shift + Tab` | Indent / un-indent current branch directly |
+| `Ctrl + P` or `Ctrl + ↑` | Move current branch (item + children) up among siblings |
+| `Ctrl + N` or `Ctrl + ↓` | Move current branch (item + children) down among siblings |
+| `Ctrl + ]` or `Tab` | Indent current branch under previous sibling |
+| `Ctrl + [` or `Shift + Tab` | Un-indent current branch one level up |
 | `Ctrl + F` | Toggle fold (collapse or reveal) on the current branch |
 
 ### File & Application Controls
@@ -109,11 +109,13 @@ Format detection is automatic based on the file extension (`.opml` vs. any other
   - `▾` Expanded branch with visible children
   - `▸` Collapsed branch (children hidden)
   - `•` Leaf item (no children)
-- **macOS Terminal.app:** By default, Terminal.app intercepts `Shift + ↑` and `Shift + ↓` to scroll the window buffer. To pass them to `outliner.py`, open **Terminal → Settings → Profiles → Keyboard** and map:
-  - `Shift + Cursor Up` → `\033[1;2A`
-  - `Shift + Cursor Down` → `\033[1;2B`
+- **macOS Terminal.app & Mission Control:** `Ctrl + P` and `Ctrl + N` work out of the box across macOS and Linux terminals. If you prefer using `Ctrl + ↑` and `Ctrl + ↓` on macOS:
+  1. Disable Mission Control / Application Windows shortcuts for `Ctrl + ↑` / `Ctrl + ↓` in **System Settings → Keyboard → Keyboard Shortcuts → Mission Control**.
+  2. In **Terminal → Settings → Profiles → Keyboard**, map:
+     - `Control + Cursor Up` → `\033[1;5A`
+     - `Control + Cursor Down` → `\033[1;5B`
 
-  *(iTerm2, Ghostty, Kitty, and Alacritty generally pass `Shift + Arrows` automatically.)*
+  *(iTerm2, Ghostty, Kitty, and Alacritty generally pass `Ctrl + Arrows` automatically.)*
 
 ## License
 
