@@ -1,20 +1,22 @@
-# ==============================================
+# ===================================================================================
 # outliner.py -— A Portable Terminal Outliner
-# by Jeffrey D. Shaffer & Gemini
+# Jeffrey D. Shaffer & Gemini
 # 2026-12-16
-# ==============================================
-# 
+# ===================================================================================
 # A lightweight, dependency-free terminal outliner written in standard Python 3.
 # Supports modeless editing, branch folding, and seamless conversion between
 # tab-indented plain text (.txt) and OPML (.opml) files.
 # 
-# =============
+# ===================================================================================
+#
 # REQUIREMENTS
-# =============
-#    - Python 3.9+ (uses only built-in standard library modules: curses, xml, os, sys)
-#    - macOS or Linux terminal
+#    - Python 3.9+ (uses only built-in standard library modules
+#    - Linux or MacOS terminal
+#
+# IN-PROGRAM HELP
+#    - Press ctrl-k for onscreen help
 # 
-# ==============================================
+# ===================================================================================
 
 
 #!/usr/bin/env python3
@@ -42,12 +44,37 @@ def load_txt(path):
             if not line.strip():
                 continue
             indent = len(line) - len(line.lstrip("\t"))
-            text = line.lstrip("\t")
-            node = Node(text)
+            rest = line.lstrip("\t")
+
+            collapsed = False
+            if rest.startswith("+ "):
+                collapsed = True
+                text = rest[2:]
+            elif rest == "+":
+                collapsed = True
+                text = ""
+            elif rest.startswith("- "):
+                text = rest[2:]
+            elif rest == "-":
+                text = ""
+            else:
+                # Fallback for plain tab-indented lines without +/- markers
+                text = rest
+
+            node = Node(text, collapsed=collapsed)
             while stack and stack[-1][0] >= indent:
                 stack.pop()
             stack[-1][1].children.append(node)
             stack.append((indent, node))
+
+    # Ensure leaf nodes are never stuck in a collapsed state
+    def clean_leaves(n):
+        if not n.children:
+            n.collapsed = False
+        for c in n.children:
+            clean_leaves(c)
+
+    clean_leaves(root)
     return root
 
 
@@ -56,7 +83,8 @@ def save_txt(root, path):
 
     def walk(node, depth):
         for child in node.children:
-            lines.append("\t" * depth + child.text)
+            marker = "+" if (child.children and child.collapsed) else "-"
+            lines.append(f"{'\t' * depth}{marker} {child.text}")
             walk(child, depth + 1)
 
     walk(root, 0)
@@ -66,18 +94,43 @@ def save_txt(root, path):
 
 def load_opml(path):
     tree = ET.parse(path)
-    body = tree.getroot().find("body")
+    xml_root = tree.getroot()
+    head = xml_root.find("head")
+    body = xml_root.find("body")
+
+    expanded_lines = None
+    if head is not None:
+        exp_elem = head.find("expansionState")
+        if exp_elem is not None:
+            expanded_lines = set()
+            if exp_elem.text and exp_elem.text.strip():
+                for part in exp_elem.text.split(","):
+                    part = part.strip()
+                    if part.isdigit():
+                        expanded_lines.add(int(part))
+
     root = Node("ROOT")
+    line_counter = [0]
+    node_lines = []
 
     def parse_elem(elem, parent):
         for outline in elem.findall("outline"):
+            line_counter[0] += 1
+            current_line = line_counter[0]
             text = outline.attrib.get("text", "")
             node = Node(text)
             parent.children.append(node)
+            node_lines.append((node, current_line))
             parse_elem(outline, node)
 
     if body is not None:
         parse_elem(body, root)
+
+    if expanded_lines is not None:
+        for node, line_num in node_lines:
+            if node.children and line_num not in expanded_lines:
+                node.collapsed = True
+
     return root
 
 
@@ -85,14 +138,24 @@ def save_opml(root, path):
     opml = ET.Element("opml", version="2.0")
     head = ET.SubElement(opml, "head")
     ET.SubElement(head, "title").text = os.path.basename(path)
+    exp_elem = ET.SubElement(head, "expansionState")
     body = ET.SubElement(opml, "body")
+
+    line_counter = [0]
+    expanded_lines = []
 
     def build_elem(node, parent_elem):
         for child in node.children:
+            line_counter[0] += 1
+            current_line = line_counter[0]
+            if child.children and not child.collapsed:
+                expanded_lines.append(str(current_line))
             elem = ET.SubElement(parent_elem, "outline", text=child.text)
             build_elem(child, elem)
 
     build_elem(root, body)
+    exp_elem.text = ", ".join(expanded_lines)
+
     ET.indent(opml, space="  ")
     ET.ElementTree(opml).write(path, encoding="utf-8", xml_declaration=True)
 
@@ -289,8 +352,8 @@ def parse_escape_sequence(stdscr):
         "[1;2C": "SHIFT_RIGHT",
         "[1;2D": "SHIFT_LEFT",
         "[Z": "SHIFT_TAB",
-        "OP": "HELP",  # Standard xterm/macOS F1 sequence
-        "[11~": "HELP",  # Alternative F1 sequence
+        "OP": "HELP",
+        "[11~": "HELP",
         "[A": "UP",
         "[B": "DOWN",
         "[C": "RIGHT",
@@ -536,6 +599,7 @@ def main(stdscr, initial_path=None):
             typing_in_progress = False
             if node.children and node.collapsed:
                 node.collapsed = False
+                dirty = True
             elif idx > 0:
                 push_undo()
                 indent_node(node, parent, idx)
@@ -550,6 +614,7 @@ def main(stdscr, initial_path=None):
             typing_in_progress = False
             if node.children and not node.collapsed:
                 node.collapsed = True
+                dirty = True
             elif parent is not root:
                 push_undo()
                 outdent_node(node, parent, idx, root)
@@ -582,6 +647,7 @@ def main(stdscr, initial_path=None):
             typing_in_progress = False
             if node.children:
                 node.collapsed = not node.collapsed
+                dirty = True
 
         # --- Split / New Sibling ---
         elif ch in ("\n", "\r", curses.KEY_ENTER):
