@@ -364,10 +364,25 @@ def parse_escape_sequence(stdscr):
     return mapping.get(joined)
 
 
+def get_terminfo_keycode(cap_name):
+    """Look up dynamic ncurses keycodes (such as kUP5 / kDN5 for Ctrl+Arrows) if defined."""
+    if curses.tigetstr(cap_name):
+        for k in range(curses.KEY_MIN, 1024):
+            try:
+                if curses.keyname(k).decode("utf-8", errors="ignore") == cap_name:
+                    return k
+            except Exception:
+                pass
+    return None
+
+
 def main(stdscr, initial_path=None):
     curses.raw()
     curses.curs_set(1)
     stdscr.keypad(True)
+
+    KEY_CTRL_UP = get_terminfo_keycode("kUP5")
+    KEY_CTRL_DOWN = get_terminfo_keycode("kDN5")
 
     filepath = initial_path
     if filepath and os.path.exists(filepath):
@@ -443,9 +458,9 @@ def main(stdscr, initial_path=None):
         action = None
         if ch == "\x1b":
             action = parse_escape_sequence(stdscr)
-        elif ch == "\x10":  # Ctrl + P
+        elif ch in ("\x10", KEY_CTRL_UP) and KEY_CTRL_UP is not None or ch == "\x10":
             action = "MOVE_UP"
-        elif ch == "\x0e":  # Ctrl + N
+        elif ch in ("\x0e", KEY_CTRL_DOWN) and KEY_CTRL_DOWN is not None or ch == "\x0e":
             action = "MOVE_DOWN"
         elif ch in ("\t", 9, "\x1d"):  # Tab or Ctrl + ]
             action = "INDENT"
