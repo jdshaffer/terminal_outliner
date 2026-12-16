@@ -1,6 +1,6 @@
 # outliner.py  (A terminal-based outliner)
 
-A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, persistent branch folding, external file-modification protection, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
+A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, persistent branch folding, automatic external-change syncing on window focus, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
 
 ## Features
 
@@ -8,7 +8,7 @@ A lightweight, dependency-free terminal outliner written in standard Python 3. D
 - **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, remove entire branches with `Ctrl+R`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
 - **Unified `Ctrl` + `Tab` tree controls:** Move, indent, outdent, and fold branches consistently without shifting between modifier keys.
 - **Persistent fold state:** Collapsed and expanded branches are preserved in both `.txt` (`+ ` / `- ` markers) and `.opml` (OPML 2.0 `<expansionState>`).
-- **Safe multi-machine syncing:** Tracks file modification timestamps (`mtime`) to warn before overwriting external changes on `Ctrl+S`, with one-key reloading via `Ctrl+L`.
+- **Safe multi-machine syncing:** Uses terminal focus reporting and `mtime` tracking to automatically reload external updates when your buffer is clean, or warn before overwriting if you have unsaved local edits (`Ctrl+L` to reload, `Ctrl+S` to force-save).
 - **Built-in shortcut reference:** Press `Ctrl+G` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
 - **OPML & tab-indented TXT support:** Open, save, and export between `.opml` (2.0) and tab-indented `.txt` files—both interactively and via CLI flags for Bash scripts.
 
@@ -111,7 +111,10 @@ Format detection is automatic based on the file extension (`.opml` vs. any other
   - `▾` Expanded branch with visible children
   - `▸` Collapsed branch (children hidden)
   - `•` Leaf item (no children)
-- **Sync & External Edits:** `outliner.py` tracks the file's modification timestamp (`mtime`) on load and save. If another process (such as cloud sync or another editor) updates the file on disk while it is open, pressing `Ctrl + S` warns you before overwriting so you can reload with `Ctrl + L` or press `Ctrl + S` again to force-save.
+- **Sync & External Edits:** `outliner.py` tracks the file's modification timestamp (`mtime`) on load and save and enables xterm focus reporting (`\033[?1004h`). When you switch back to the terminal window after another process (such as cloud sync or another editor) modifies the file on disk:
+  - **No unsaved local edits:** `outliner.py` automatically reloads the updated file and saves your previous state to the undo stack (`Ctrl + Z` reverts it).
+  - **Unsaved local edits present:** `outliner.py` preserves your edits and displays a status-bar warning so you can press `Ctrl + L` to reload or `Ctrl + S` to overwrite.
+  - In terminals that do not emit focus events, pressing `Ctrl + S` still checks `mtime` and warns before overwriting external changes.
 - **macOS Mission Control:** `outliner.py` detects `terminfo` keycodes (`kUP5` / `kDN5`) automatically so `Ctrl + ↑` and `Ctrl + ↓` work in Terminal.app as well as iTerm2, Ghostty, Kitty, and Alacritty. On macOS, disable the system `Ctrl + ↑` / `Ctrl + ↓` bindings under **System Settings → Keyboard → Keyboard Shortcuts → Mission Control**, or use `Ctrl + P` and `Ctrl + N`.
 
 ## License
