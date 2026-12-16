@@ -5,7 +5,7 @@ A lightweight, dependency-free terminal outliner written in standard Python 3. D
 ## Features
 
 - **Zero external dependencies:** Uses only Python's built-in standard library (`curses`, `xml.etree.ElementTree`, `copy`, `os`, `sys`).
-- **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, delete entire branches with `Ctrl+D`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
+- **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, remove entire branches with `Ctrl+R`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
 - **Unified `Ctrl` + `Tab` tree controls:** Move, indent, outdent, and fold branches consistently without shifting between modifier keys.
 - **Persistent fold state:** Collapsed and expanded branches are preserved in both `.txt` (`+ ` / `- ` markers) and `.opml` (OPML 2.0 `<expansionState>`).
 - **Built-in shortcut reference:** Press `Ctrl+K` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
@@ -66,7 +66,7 @@ Press **`Ctrl + K`** (or **`F1`**) at any time while running `outliner.py` to vi
 | `←` / `→` | Move cursor through characters (wraps across lines) |
 | `Enter` | Split current line at cursor into a new sibling item below |
 | `Backspace` | Delete character; at start of an item, merge into the item above |
-| `Ctrl + D` | Delete current branch (item + all children under it) |
+| `Ctrl + R` | Remove current branch (item + all children under it) |
 | `Ctrl + Z` | Undo last edit or structural change (up to 100 steps) |
 | `Ctrl + Y` | Redo |
 
