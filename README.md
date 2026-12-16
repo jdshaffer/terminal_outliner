@@ -1,6 +1,6 @@
 # outliner.py  (A terminal-based outliner)
 
-A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, persistent branch folding, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
+A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, persistent branch folding, external file-modification protection, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
 
 ## Features
 
@@ -8,7 +8,8 @@ A lightweight, dependency-free terminal outliner written in standard Python 3. D
 - **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, remove entire branches with `Ctrl+R`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
 - **Unified `Ctrl` + `Tab` tree controls:** Move, indent, outdent, and fold branches consistently without shifting between modifier keys.
 - **Persistent fold state:** Collapsed and expanded branches are preserved in both `.txt` (`+ ` / `- ` markers) and `.opml` (OPML 2.0 `<expansionState>`).
-- **Built-in shortcut reference:** Press `Ctrl+K` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
+- **Safe multi-machine syncing:** Tracks file modification timestamps (`mtime`) to warn before overwriting external changes on `Ctrl+S`, with one-key reloading via `Ctrl+L`.
+- **Built-in shortcut reference:** Press `Ctrl+G` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
 - **OPML & tab-indented TXT support:** Open, save, and export between `.opml` (2.0) and tab-indented `.txt` files—both interactively and via CLI flags for Bash scripts.
 
 ## Requirements
@@ -83,9 +84,10 @@ Press **`Ctrl + G`** (or **`F1`**) at any time while running `outliner.py` to vi
 | Key | Action |
 | :--- | :--- |
 | `Ctrl + O` | Open a `.txt` or `.opml` file |
-| `Ctrl + S` | Save to the current file (prompts for filename if untitled) |
+| `Ctrl + L` | Reload current file from disk (undoable with `Ctrl + Z`) |
+| `Ctrl + S` | Save to the current file (warns if modified on disk) |
 | `Ctrl + E` | Export a copy to another filename or format (`.txt` / `.opml`) |
-| `Ctrl + G` or `F1` | Show built-in guide to keyboard shortcuts |
+| `Ctrl + G` or `F1` | Show built-in keyboard shortcut list |
 | `Ctrl + Q` | Quit (press twice if there are unsaved changes) |
 
 ## File Formats
@@ -109,13 +111,8 @@ Format detection is automatic based on the file extension (`.opml` vs. any other
   - `▾` Expanded branch with visible children
   - `▸` Collapsed branch (children hidden)
   - `•` Leaf item (no children)
-- **macOS Terminal.app & Mission Control:** `Ctrl + P` and `Ctrl + N` work out of the box across macOS and Linux terminals. If you prefer using `Ctrl + ↑` and `Ctrl + ↓` on macOS:
-  1. Disable Mission Control / Application Windows shortcuts for `Ctrl + ↑` / `Ctrl + ↓` in **System Settings → Keyboard → Keyboard Shortcuts → Mission Control**.
-  2. In **Terminal → Settings → Profiles → Keyboard**, map:
-     - `Control + Cursor Up` → `\033[1;5A`
-     - `Control + Cursor Down` → `\033[1;5B`
-
-  *(iTerm2, Ghostty, Kitty, and Alacritty generally pass `Ctrl + Arrows` automatically.)*
+- **Sync & External Edits:** `outliner.py` tracks the file's modification timestamp (`mtime`) on load and save. If another process (such as cloud sync or another editor) updates the file on disk while it is open, pressing `Ctrl + S` warns you before overwriting so you can reload with `Ctrl + L` or press `Ctrl + S` again to force-save.
+- **macOS Mission Control:** `outliner.py` detects `terminfo` keycodes (`kUP5` / `kDN5`) automatically so `Ctrl + ↑` and `Ctrl + ↓` work in Terminal.app as well as iTerm2, Ghostty, Kitty, and Alacritty. On macOS, disable the system `Ctrl + ↑` / `Ctrl + ↓` bindings under **System Settings → Keyboard → Keyboard Shortcuts → Mission Control**, or use `Ctrl + P` and `Ctrl + N`.
 
 ## License
 
