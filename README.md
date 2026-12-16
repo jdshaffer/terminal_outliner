@@ -57,7 +57,7 @@ python3 outliner.py --help
 
 ## Keyboard Shortcuts
 
-Press **`Ctrl + K`** (or **`F1`**) at any time while running `outliner.py` to view this reference inside the terminal.
+Press **`Ctrl + G`** (or **`F1`**) at any time while running `outliner.py` to view this reference inside the terminal.
 
 ### Cursor & Editing
 | Key | Action |
@@ -85,7 +85,7 @@ Press **`Ctrl + K`** (or **`F1`**) at any time while running `outliner.py` to vi
 | `Ctrl + O` | Open a `.txt` or `.opml` file |
 | `Ctrl + S` | Save to the current file (prompts for filename if untitled) |
 | `Ctrl + E` | Export a copy to another filename or format (`.txt` / `.opml`) |
-| `Ctrl + K` or `F1` | Show built-in keyboard shortcut list |
+| `Ctrl + G` or `F1` | Show built-in guide to keyboard shortcuts |
 | `Ctrl + Q` | Quit (press twice if there are unsaved changes) |
 
 ## File Formats
