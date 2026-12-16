@@ -1,7 +1,7 @@
 # ===================================================================================
 # outliner.py -— A Portable Terminal Outliner
 # Jeffrey D. Shaffer & Gemini
-# 2026-12-16
+# 2026-12-17
 # ===================================================================================
 # A lightweight, dependency-free terminal outliner written in standard Python 3.
 # Supports modeless editing, branch folding, and seamless conversion between
@@ -226,127 +226,135 @@ def outdent_node(node, parent, idx, root):
 
 def prompt_input(stdscr, prompt_text, initial=""):
     """Bottom-bar text prompt for Open / Save / Export filenames."""
-    h, w = stdscr.getmaxyx()
-    buf = list(initial)
-    pos = len(buf)
-    while True:
-        stdscr.move(h - 1, 0)
-        stdscr.clrtoeol()
-        full = f"{prompt_text}{''.join(buf)}"
-        stdscr.addstr(h - 1, 0, full[: w - 1], curses.A_BOLD)
-        cursor_x = min(w - 1, len(prompt_text) + pos)
-        stdscr.move(h - 1, cursor_x)
-        stdscr.refresh()
+    stdscr.timeout(-1)  # Blocking input so the prompt doesn't time out mid-typing
+    try:
+        h, w = stdscr.getmaxyx()
+        buf = list(initial)
+        pos = len(buf)
+        while True:
+            stdscr.move(h - 1, 0)
+            stdscr.clrtoeol()
+            full = f"{prompt_text}{''.join(buf)}"
+            stdscr.addstr(h - 1, 0, full[: w - 1], curses.A_BOLD)
+            cursor_x = min(w - 1, len(prompt_text) + pos)
+            stdscr.move(h - 1, cursor_x)
+            stdscr.refresh()
 
-        ch = stdscr.get_wch()
-        if ch in ("\n", "\r", curses.KEY_ENTER):
-            return "".join(buf).strip()
-        elif ch == "\x1b":
-            return None
-        elif ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
-            if pos > 0:
-                buf.pop(pos - 1)
-                pos -= 1
-        elif ch == curses.KEY_LEFT:
-            pos = max(0, pos - 1)
-        elif ch == curses.KEY_RIGHT:
-            pos = min(len(buf), pos + 1)
-        elif isinstance(ch, str) and ch.isprintable():
-            buf.insert(pos, ch)
-            pos += 1
+            ch = stdscr.get_wch()
+            if ch in ("\n", "\r", curses.KEY_ENTER):
+                return "".join(buf).strip()
+            elif ch == "\x1b":
+                return None
+            elif ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
+                if pos > 0:
+                    buf.pop(pos - 1)
+                    pos -= 1
+            elif ch == curses.KEY_LEFT:
+                pos = max(0, pos - 1)
+            elif ch == curses.KEY_RIGHT:
+                pos = min(len(buf), pos + 1)
+            elif isinstance(ch, str) and ch.isprintable():
+                buf.insert(pos, ch)
+                pos += 1
+    finally:
+        stdscr.timeout(2000)
 
 
 def show_help_overlay(stdscr):
     """Display a full-screen keyboard shortcut cheat sheet until any key is pressed."""
-    curses.curs_set(0)
-    stdscr.erase()
-    h, w = stdscr.getmaxyx()
+    stdscr.timeout(-1)
+    try:
+        curses.curs_set(0)
+        stdscr.erase()
+        h, w = stdscr.getmaxyx()
 
-    lines = [
-        ("OUTLINER.PY — KEYBOARD SHORTCUTS", curses.A_BOLD),
-        ("", curses.A_NORMAL),
-        ("CURSOR & EDITING", curses.A_BOLD),
-        ("  Up / Down Arrows          Move between visible items", curses.A_NORMAL),
-        (
-            "  Left / Right Arrows       Move cursor through characters (wraps across lines)",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Enter                     Split current line at cursor into a new item below",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Backspace                 Delete character; at start of item, merge into item above",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + R                  Remove current branch (item + all children under it)",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + Z                  Undo last edit or structural change (up to 100 steps)",
-            curses.A_NORMAL,
-        ),
-        ("  Ctrl + Y                  Redo", curses.A_NORMAL),
-        ("", curses.A_NORMAL),
-        ("BRANCH & TREE STRUCTURE", curses.A_BOLD),
-        (
-            "  Ctrl + P  (or Ctrl+Up)    Move current branch (item + children) up among siblings",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + N  (or Ctrl+Dn)    Move current branch (item + children) down among siblings",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + ]  (or Tab)        Indent current branch under previous sibling",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + [  (or Shift+Tab)  Un-indent current branch one level up",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + F                  Toggle fold (collapse or reveal) on current branch",
-            curses.A_NORMAL,
-        ),
-        ("", curses.A_NORMAL),
-        ("FILE & PROGRAM CONTROLS", curses.A_BOLD),
-        ("  Ctrl + O                  Open a .txt or .opml file", curses.A_NORMAL),
-        (
-            "  Ctrl + L                  Reload current file from disk",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + S                  Save to current file (warns if modified on disk)",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + E                  Export a copy to another filename or format (.txt / .opml)",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + G  (or F1)         Show this keyboard shortcut list",
-            curses.A_NORMAL,
-        ),
-        (
-            "  Ctrl + Q                  Quit (press twice if there are unsaved changes)",
-            curses.A_NORMAL,
-        ),
-    ]
+        lines = [
+            ("OUTLINER.PY — KEYBOARD SHORTCUTS", curses.A_BOLD),
+            ("", curses.A_NORMAL),
+            ("CURSOR & EDITING", curses.A_BOLD),
+            ("  Up / Down Arrows          Move between visible items", curses.A_NORMAL),
+            (
+                "  Left / Right Arrows       Move cursor through characters (wraps across lines)",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Enter                     Split current line at cursor into a new item below",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Backspace                 Delete character; at start of item, merge into item above",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + R                  Remove current branch (item + all children under it)",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + Z                  Undo last edit or structural change (up to 100 steps)",
+                curses.A_NORMAL,
+            ),
+            ("  Ctrl + Y                  Redo", curses.A_NORMAL),
+            ("", curses.A_NORMAL),
+            ("BRANCH & TREE STRUCTURE", curses.A_BOLD),
+            (
+                "  Ctrl + P  (or Ctrl+Up)    Move current branch (item + children) up among siblings",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + N  (or Ctrl+Dn)    Move current branch (item + children) down among siblings",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + ]  (or Tab)        Indent current branch under previous sibling",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + [  (or Shift+Tab)  Un-indent current branch one level up",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + F                  Toggle fold (collapse or reveal) on current branch",
+                curses.A_NORMAL,
+            ),
+            ("", curses.A_NORMAL),
+            ("FILE & PROGRAM CONTROLS", curses.A_BOLD),
+            ("  Ctrl + O                  Open a .txt or .opml file", curses.A_NORMAL),
+            (
+                "  Ctrl + L                  Reload current file from disk",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + S                  Save to current file (auto-saves on idle / focus loss)",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + E                  Export a copy to another filename or format (.txt / .opml)",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + G  (or F1)         Show this keyboard shortcut list",
+                curses.A_NORMAL,
+            ),
+            (
+                "  Ctrl + Q                  Quit (press twice if there are unsaved changes)",
+                curses.A_NORMAL,
+            ),
+        ]
 
-    for row, (text, attr) in enumerate(lines[: max(1, h - 2)]):
-        stdscr.addstr(row, 0, text[: w - 1], attr)
+        for row, (text, attr) in enumerate(lines[: max(1, h - 2)]):
+            stdscr.addstr(row, 0, text[: w - 1], attr)
 
-    stdscr.addstr(
-        h - 1,
-        0,
-        "Press any key to return to your outline..."[: w - 1],
-        curses.A_REVERSE,
-    )
-    stdscr.refresh()
-    stdscr.get_wch()
-    curses.curs_set(1)
+        stdscr.addstr(
+            h - 1,
+            0,
+            "Press any key to return to your outline..."[: w - 1],
+            curses.A_REVERSE,
+        )
+        stdscr.refresh()
+        stdscr.get_wch()
+        curses.curs_set(1)
+    finally:
+        stdscr.timeout(2000)
 
 
 def parse_escape_sequence(stdscr):
@@ -359,6 +367,7 @@ def parse_escape_sequence(stdscr):
             break
         seq.append(chr(c))
     stdscr.nodelay(False)
+    stdscr.timeout(2000)
 
     joined = "".join(seq)
     mapping = {
@@ -393,6 +402,7 @@ def main(stdscr, initial_path=None):
     curses.raw()
     curses.curs_set(1)
     stdscr.keypad(True)
+    stdscr.timeout(2000)  # Wake up after 2s of inactivity for autosave
     if curses.has_colors():
         curses.start_color()
         curses.use_default_colors()
@@ -425,6 +435,21 @@ def main(stdscr, initial_path=None):
         if len(undo_stack) > 100:
             undo_stack.pop(0)
         redo_stack.clear()
+
+    def try_autosave():
+        nonlocal dirty, last_mtime, status
+        if not dirty or not filepath:
+            return
+        disk_mtime = get_mtime(filepath)
+        if disk_mtime is not None and (
+            last_mtime is None or disk_mtime - last_mtime > 1e-6
+        ):
+            status = "File changed on disk! Auto-save paused (Ctrl+L reload / Ctrl+S overwrite)."
+            return
+        save_file(root, filepath)
+        last_mtime = get_mtime(filepath)
+        dirty = False
+        status = f"Auto-saved {filepath}"
 
     help_bar = "tab/s-tab indent | ctrl-f fold | ctrl-r remove | ctrl-l reload | ctrl-g guide"
     status = help_bar
@@ -476,7 +501,13 @@ def main(stdscr, initial_path=None):
             stdscr.move(cursor_y, cursor_x)
             stdscr.refresh()
 
-            ch = stdscr.get_wch()
+            try:
+                ch = stdscr.get_wch()
+            except curses.error:
+                # Timeout reached (2s inactivity) -> attempt conflict-gated autosave
+                typing_in_progress = False
+                try_autosave()
+                continue
 
             if ch != "\x11":
                 quit_warned = False
@@ -509,6 +540,8 @@ def main(stdscr, initial_path=None):
 
             # --- Window Focus Events ---
             if action == "FOCUS_OUT":
+                typing_in_progress = False
+                try_autosave()
                 continue
             elif action == "FOCUS_IN":
                 disk_mtime = get_mtime(filepath)
