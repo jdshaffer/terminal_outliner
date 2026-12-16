@@ -273,7 +273,7 @@ def show_help_overlay(stdscr):
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + D                  Delete current branch (item + all children under it)",
+            "  Ctrl + R                  Remove current branch (item + all children under it)",
             curses.A_NORMAL,
         ),
         (
@@ -640,8 +640,8 @@ def main(stdscr, initial_path=None):
                 node.collapsed = not node.collapsed
                 dirty = True
 
-        # --- Delete Current Branch (Item + Children) ---
-        elif ch == "\x04":  # Ctrl + D
+        # --- Remove Current Branch (Item + Children) ---
+        elif ch == "\x12":  # Ctrl + R
             typing_in_progress = False
             push_undo()
             parent.children.pop(idx)
@@ -651,7 +651,7 @@ def main(stdscr, initial_path=None):
             row_idx = min(row_idx, len(new_visible) - 1)
             col_idx = 0
             dirty = True
-            status = "Deleted branch (Ctrl+Z to undo)."
+            status = "Removed branch (Ctrl+Z to undo)."
 
         # --- Split / New Sibling ---
         elif ch in ("\n", "\r", curses.KEY_ENTER):
