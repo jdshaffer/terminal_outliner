@@ -1,12 +1,13 @@
 # outliner.py  (A terminal-based outliner)
 
-A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, keyboard-driven tree manipulation, branch folding, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
+A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, persistent branch folding, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
 
 ## Features
 
 - **Zero external dependencies:** Uses only Python's built-in standard library (`curses`, `xml.etree.ElementTree`, `copy`, `os`, `sys`).
 - **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
 - **Keyboard-first tree structure:** Reorder, indent, outdent, and fold entire branches without leaving the home row and arrow keys.
+- **Persistent fold state:** Collapsed and expanded branches are preserved in both `.txt` (`+ ` / `- ` markers) and `.opml` (OPML 2.0 `<expansionState>`).
 - **Built-in shortcut reference:** Press `Ctrl+K` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
 - **OPML & tab-indented TXT support:** Open, save, and export between `.opml` (2.0) and tab-indented `.txt` files—both interactively and via CLI flags for Bash scripts.
 
@@ -88,8 +89,16 @@ Press **`Ctrl + K`** (or **`F1`**) at any time while running `outliner.py` to vi
 
 ## File Formats
 
-- **`.txt`:** Hierarchy depth is represented by leading tab characters (`\t`).
-- **`.opml`:** Standard OPML 2.0 XML using nested `<outline text="...">` elements.
+- **`.txt`:** Hierarchy depth is represented by leading tab characters (`\t`), followed by `- ` for expanded branches/leaves or `+ ` for collapsed branches:
+  ```text
+  - Expanded parent branch
+  	- Child item
+  + Collapsed parent branch
+  	- Hidden child item
+  ```
+  *(Plain tab-indented `.txt` files without `+ ` / `- ` prefixes are also accepted when opening.)*
+
+- **`.opml`:** Standard OPML 2.0 XML using nested `<outline text="...">` elements, storing collapsed/expanded branch states via `<expansionState>` in `<head>`.
 
 Format detection is automatic based on the file extension (`.opml` vs. any other extension).
 
