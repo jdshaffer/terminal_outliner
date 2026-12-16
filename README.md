@@ -1,12 +1,13 @@
 # outliner.py  (A terminal-based outliner)
 
-A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, keyboard-driven tree manipulation, branch folding, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
+A lightweight, dependency-free terminal outliner written in standard Python 3. Designed for speed and portability across macOS and Linux, it provides modeless editing, multi-step undo/redo, keyboard-driven tree manipulation, branch folding, and seamless conversion between tab-indented plain text (`.txt`) and OPML (`.opml`).
 
 ## Features
 
-- **Zero external dependencies:** Uses only Python's built-in standard library (`curses`, `xml.etree.ElementTree`, `os`, `sys`).
-- **Modeless editing:** Type directly into any item, split lines with `Enter`, and merge lines with `Backspace`.
+- **Zero external dependencies:** Uses only Python's built-in standard library (`curses`, `xml.etree.ElementTree`, `copy`, `os`, `sys`).
+- **Modeless editing with Undo/Redo:** Type directly into any item, split lines with `Enter`, merge lines with `Backspace`, and undo/redo changes with `Ctrl+Z` / `Ctrl+Y`.
 - **Keyboard-first tree structure:** Reorder, indent, outdent, and fold entire branches without leaving the home row and arrow keys.
+- **Built-in shortcut reference:** Press `Ctrl+K` (or `F1`) at any time to view all keyboard shortcuts inside the terminal.
 - **OPML & tab-indented TXT support:** Open, save, and export between `.opml` (2.0) and tab-indented `.txt` files—both interactively and via CLI flags for Bash scripts.
 
 ## Requirements
@@ -55,6 +56,8 @@ python3 outliner.py --help
 
 ## Keyboard Shortcuts
 
+Press **`Ctrl + K`** (or **`F1`**) at any time while running `outliner.py` to view this reference inside the terminal.
+
 ### Cursor & Editing
 | Key | Action |
 | :--- | :--- |
@@ -62,14 +65,17 @@ python3 outliner.py --help
 | `←` / `→` | Move cursor through characters (wraps across lines) |
 | `Enter` | Split current line at cursor into a new sibling item below |
 | `Backspace` | Delete character; at start of an item, merge into the item above |
+| `Ctrl + Z` | Undo last edit or structural change (up to 100 steps) |
+| `Ctrl + Y` | Redo |
 
 ### Branch & Tree Structure
 | Key | Action |
 | :--- | :--- |
 | `Shift + ↑` / `Shift + ↓` | Move current branch (item + children) up or down among siblings |
-| `Shift + →` or `Tab` | Indent branch under the previous sibling |
-| `Shift + ←` or `Shift + Tab` | Un-indent branch one level up |
-| `Ctrl + Space` | Collapse or reveal child items under the current branch |
+| `Shift + →` | Reveal children if branch is collapsed; otherwise indent branch under previous sibling |
+| `Shift + ←` | Collapse children if branch is expanded; otherwise un-indent branch one level up |
+| `Tab` / `Shift + Tab` | Indent / un-indent current branch directly |
+| `Ctrl + F` | Toggle fold (collapse or reveal) on the current branch |
 
 ### File & Application Controls
 | Key | Action |
@@ -77,6 +83,7 @@ python3 outliner.py --help
 | `Ctrl + O` | Open a `.txt` or `.opml` file |
 | `Ctrl + S` | Save to the current file (prompts for filename if untitled) |
 | `Ctrl + E` | Export a copy to another filename or format (`.txt` / `.opml`) |
+| `Ctrl + K` or `F1` | Show built-in keyboard shortcut list |
 | `Ctrl + Q` | Quit (press twice if there are unsaved changes) |
 
 ## File Formats
@@ -96,7 +103,7 @@ Format detection is automatic based on the file extension (`.opml` vs. any other
   - `Shift + Cursor Up` → `\033[1;2A`
   - `Shift + Cursor Down` → `\033[1;2B`
 
-  *(iTerm2, Ghostty, Kitty, and Alacritty typically pass `Shift + Arrows` automatically.)*
+  *(iTerm2, Ghostty, Kitty, and Alacritty generally pass `Shift + Arrows` automatically.)*
 
 ## License
 
