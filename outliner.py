@@ -350,7 +350,7 @@ def show_help_overlay(stdscr):
 
 
 def parse_escape_sequence(stdscr):
-    """Handle Ctrl+Arrow, Shift+Tab, and F1 escape sequences across macOS/Linux terminals."""
+    """Handle Ctrl+Arrow, Shift+Tab, F1, and focus-reporting escape sequences."""
     stdscr.nodelay(True)
     seq = []
     while True:
@@ -371,6 +371,8 @@ def parse_escape_sequence(stdscr):
         "[B": "DOWN",
         "[C": "RIGHT",
         "[D": "LEFT",
+        "[I": "FOCUS_IN",
+        "[O": "FOCUS_OUT",
     }
     return mapping.get(joined)
 
@@ -427,325 +429,362 @@ def main(stdscr, initial_path=None):
     help_bar = "tab/s-tab indent | ctrl-f fold | ctrl-r remove | ctrl-l reload | ctrl-g guide"
     status = help_bar
 
-    while True:
-        visible = flatten(root)
-        if not visible:
-            root.children.append(Node(""))
+    # Enable terminal window focus reporting (\033[I on focus in, \033[O on focus out)
+    sys.stdout.write("\033[?1004h")
+    sys.stdout.flush()
+
+    try:
+        while True:
             visible = flatten(root)
+            if not visible:
+                root.children.append(Node(""))
+                visible = flatten(root)
 
-        row_idx = max(0, min(row_idx, len(visible) - 1))
-        node, depth, parent, idx = visible[row_idx]
-        col_idx = max(0, min(col_idx, len(node.text)))
+            row_idx = max(0, min(row_idx, len(visible) - 1))
+            node, depth, parent, idx = visible[row_idx]
+            col_idx = max(0, min(col_idx, len(node.text)))
 
-        stdscr.erase()
-        h, w = stdscr.getmaxyx()
+            stdscr.erase()
+            h, w = stdscr.getmaxyx()
 
-        title = filepath if filepath else "[Untitled]"
-        if dirty:
-            title += " *"
-        stdscr.addstr(0, 0, title[: w - 1], curses.A_BOLD)
+            title = filepath if filepath else "[Untitled]"
+            if dirty:
+                title += " *"
+            stdscr.addstr(0, 0, title[: w - 1], curses.A_BOLD)
 
-        max_rows = max(1, h - 3)
-        if row_idx < scroll_offset:
-            scroll_offset = row_idx
-        elif row_idx >= scroll_offset + max_rows:
-            scroll_offset = row_idx - max_rows + 1
+            max_rows = max(1, h - 3)
+            if row_idx < scroll_offset:
+                scroll_offset = row_idx
+            elif row_idx >= scroll_offset + max_rows:
+                scroll_offset = row_idx - max_rows + 1
 
-        for screen_r in range(max_rows):
-            v_idx = scroll_offset + screen_r
-            if v_idx >= len(visible):
-                break
-            n, d, _, _ = visible[v_idx]
-            prefix = "  " * d
-            bullet = ("▸ " if n.collapsed else "▾ ") if n.children else "• "
-            line = f"{prefix}{bullet}{n.text}"[: w - 1]
-            attr = curses.A_BOLD if v_idx == row_idx else curses.A_NORMAL
-            stdscr.addstr(screen_r + 1, 0, line, attr)
+            for screen_r in range(max_rows):
+                v_idx = scroll_offset + screen_r
+                if v_idx >= len(visible):
+                    break
+                n, d, _, _ = visible[v_idx]
+                prefix = "  " * d
+                bullet = ("▸ " if n.collapsed else "▾ ") if n.children else "• "
+                line = f"{prefix}{bullet}{n.text}"[: w - 1]
+                attr = curses.A_BOLD if v_idx == row_idx else curses.A_NORMAL
+                stdscr.addstr(screen_r + 1, 0, line, attr)
 
-        stdscr.addstr(h - 1, 0, status[: w - 1], curses.A_DIM)
+            stdscr.addstr(h - 1, 0, status[: w - 1], curses.A_DIM)
 
-        cursor_y = (row_idx - scroll_offset) + 1
-        cursor_x = min(w - 1, (depth * 2) + 2 + col_idx)
-        stdscr.move(cursor_y, cursor_x)
-        stdscr.refresh()
+            cursor_y = (row_idx - scroll_offset) + 1
+            cursor_x = min(w - 1, (depth * 2) + 2 + col_idx)
+            stdscr.move(cursor_y, cursor_x)
+            stdscr.refresh()
 
-        ch = stdscr.get_wch()
+            ch = stdscr.get_wch()
 
-        if ch != "\x11":
-            quit_warned = False
-        if ch != "\x13":
-            overwrite_warned = False
-        if ch != "\x0c":
-            reload_warned = False
+            if ch != "\x11":
+                quit_warned = False
+            if ch != "\x13":
+                overwrite_warned = False
+            if ch != "\x0c":
+                reload_warned = False
 
-        action = None
-        if ch == "\x1b":
-            action = parse_escape_sequence(stdscr)
-        elif ch in ("\x10", KEY_CTRL_UP) and KEY_CTRL_UP is not None or ch == "\x10":
-            action = "MOVE_UP"
-        elif ch in ("\x0e", KEY_CTRL_DOWN) and KEY_CTRL_DOWN is not None or ch == "\x0e":
-            action = "MOVE_DOWN"
-        elif ch in ("\t", 9, "\x1d"):  # Tab or Ctrl + ]
-            action = "INDENT"
-        elif ch == curses.KEY_BTAB:
-            action = "OUTDENT"
-        elif ch == curses.KEY_F1:
-            action = "HELP"
-
-        # --- Help Overlay ---
-        if ch == "\x07" or action == "HELP":  # Ctrl + G or F1
-            show_help_overlay(stdscr)
-            status = help_bar
-
-        # --- Quit ---
-        elif ch == "\x11":  # Ctrl + Q
-            if dirty and not quit_warned:
-                status = "Unsaved changes! Press Ctrl+Q again to quit without saving, or Ctrl+S to save."
-                quit_warned = True
-                continue
-            break
-
-        # --- Undo ---
-        elif ch == "\x1a":  # Ctrl + Z
-            if undo_stack:
-                redo_stack.append((copy.deepcopy(root), row_idx, col_idx))
-                root, row_idx, col_idx = undo_stack.pop()
-                typing_in_progress = False
-                dirty = True
-                status = "Undone."
-            else:
-                status = "Nothing to undo."
-
-        # --- Redo ---
-        elif ch == "\x19":  # Ctrl + Y
-            if redo_stack:
-                undo_stack.append((copy.deepcopy(root), row_idx, col_idx))
-                root, row_idx, col_idx = redo_stack.pop()
-                typing_in_progress = False
-                dirty = True
-                status = "Redone."
-            else:
-                status = "Nothing to redo."
-
-        # --- Save ---
-        elif ch == "\x13":  # Ctrl + S
-            typing_in_progress = False
-            if not filepath:
-                entered = prompt_input(
-                    stdscr, "Save as (.txt or .opml): ", "outline.txt"
-                )
-                if not entered:
-                    status = "Save cancelled."
-                    continue
-                filepath = entered
-                last_mtime = get_mtime(filepath)
-
-            disk_mtime = get_mtime(filepath)
-            if (
-                disk_mtime is not None
-                and (last_mtime is None or disk_mtime - last_mtime > 1e-6)
-                and not overwrite_warned
+            action = None
+            if ch == "\x1b":
+                action = parse_escape_sequence(stdscr)
+            elif (
+                ch in ("\x10", KEY_CTRL_UP)
+                and KEY_CTRL_UP is not None
+                or ch == "\x10"
             ):
-                status = "File changed on disk! Press Ctrl+S again to overwrite, or Ctrl+L to reload."
-                overwrite_warned = True
+                action = "MOVE_UP"
+            elif (
+                ch in ("\x0e", KEY_CTRL_DOWN)
+                and KEY_CTRL_DOWN is not None
+                or ch == "\x0e"
+            ):
+                action = "MOVE_DOWN"
+            elif ch in ("\t", 9, "\x1d"):  # Tab or Ctrl + ]
+                action = "INDENT"
+            elif ch == curses.KEY_BTAB:
+                action = "OUTDENT"
+            elif ch == curses.KEY_F1:
+                action = "HELP"
+
+            # --- Window Focus Events ---
+            if action == "FOCUS_OUT":
+                continue
+            elif action == "FOCUS_IN":
+                disk_mtime = get_mtime(filepath)
+                if disk_mtime is not None and (
+                    last_mtime is None or disk_mtime - last_mtime > 1e-6
+                ):
+                    if not dirty:
+                        typing_in_progress = False
+                        push_undo()
+                        root = load_file(filepath)
+                        last_mtime = disk_mtime
+                        row_idx = min(row_idx, max(0, len(flatten(root)) - 1))
+                        col_idx = 0
+                        status = "Synced external changes from disk (Ctrl+Z to undo)."
+                    else:
+                        status = "File changed on disk! Press Ctrl+L to reload or Ctrl+S to overwrite."
                 continue
 
-            save_file(root, filepath)
-            last_mtime = get_mtime(filepath)
-            dirty = False
-            overwrite_warned = False
-            status = f"Saved to {filepath}"
+            # --- Help Overlay ---
+            if ch == "\x07" or action == "HELP":  # Ctrl + G or F1
+                show_help_overlay(stdscr)
+                status = help_bar
 
-        # --- Reload from Disk ---
-        elif ch == "\x0c":  # Ctrl + L
-            typing_in_progress = False
-            if not filepath or not os.path.exists(filepath):
-                status = "No saved file on disk to reload."
-                continue
-            if dirty and not reload_warned:
-                status = "Discard unsaved changes and reload? Press Ctrl+L again to confirm."
-                reload_warned = True
-                continue
-            push_undo()
-            root = load_file(filepath)
-            last_mtime = get_mtime(filepath)
-            row_idx = min(row_idx, max(0, len(flatten(root)) - 1))
-            col_idx = 0
-            dirty = False
-            reload_warned = False
-            status = f"Reloaded {filepath} from disk (Ctrl+Z to undo)."
+            # --- Quit ---
+            elif ch == "\x11":  # Ctrl + Q
+                if dirty and not quit_warned:
+                    status = "Unsaved changes! Press Ctrl+Q again to quit without saving, or Ctrl+S to save."
+                    quit_warned = True
+                    continue
+                break
 
-        # --- Export ---
-        elif ch == "\x05":  # Ctrl + E
-            typing_in_progress = False
-            default_export = ""
-            if filepath:
-                base, ext = os.path.splitext(filepath)
-                default_export = base + (
-                    ".opml" if ext.lower() != ".opml" else ".txt"
-                )
-            target = prompt_input(
-                stdscr, "Export to (.txt or .opml): ", default_export
-            )
-            if target:
-                save_file(root, target)
-                status = f"Exported to {target}"
-            else:
-                status = "Export cancelled."
-
-        # --- Open ---
-        elif ch == "\x0f":  # Ctrl + O
-            typing_in_progress = False
-            target = prompt_input(stdscr, "Open file (.txt or .opml): ")
-            if target:
-                if os.path.exists(target):
-                    root = load_file(target)
-                    filepath = target
-                    last_mtime = get_mtime(filepath)
-                    row_idx, col_idx, scroll_offset = 0, 0, 0
-                    dirty = False
-                    undo_stack.clear()
-                    redo_stack.clear()
-                    status = f"Opened {filepath}"
+            # --- Undo ---
+            elif ch == "\x1a":  # Ctrl + Z
+                if undo_stack:
+                    redo_stack.append((copy.deepcopy(root), row_idx, col_idx))
+                    root, row_idx, col_idx = undo_stack.pop()
+                    typing_in_progress = False
+                    dirty = True
+                    status = "Undone."
                 else:
-                    status = f"File not found: {target}"
-            else:
-                status = "Open cancelled."
+                    status = "Nothing to undo."
 
-        # --- Cursor Navigation ---
-        elif ch == curses.KEY_UP or action == "UP":
-            typing_in_progress = False
-            row_idx = max(0, row_idx - 1)
-            status = help_bar
-        elif ch == curses.KEY_DOWN or action == "DOWN":
-            typing_in_progress = False
-            row_idx = min(len(visible) - 1, row_idx + 1)
-            status = help_bar
-        elif ch == curses.KEY_LEFT or action == "LEFT":
-            typing_in_progress = False
-            if col_idx > 0:
-                col_idx -= 1
-            elif row_idx > 0:
-                row_idx -= 1
-                col_idx = len(visible[row_idx][0].text)
-            status = help_bar
-        elif ch == curses.KEY_RIGHT or action == "RIGHT":
-            typing_in_progress = False
-            if col_idx < len(node.text):
-                col_idx += 1
-            elif row_idx < len(visible) - 1:
+            # --- Redo ---
+            elif ch == "\x19":  # Ctrl + Y
+                if redo_stack:
+                    undo_stack.append((copy.deepcopy(root), row_idx, col_idx))
+                    root, row_idx, col_idx = redo_stack.pop()
+                    typing_in_progress = False
+                    dirty = True
+                    status = "Redone."
+                else:
+                    status = "Nothing to redo."
+
+            # --- Save ---
+            elif ch == "\x13":  # Ctrl + S
+                typing_in_progress = False
+                if not filepath:
+                    entered = prompt_input(
+                        stdscr, "Save as (.txt or .opml): ", "outline.txt"
+                    )
+                    if not entered:
+                        status = "Save cancelled."
+                        continue
+                    filepath = entered
+                    last_mtime = get_mtime(filepath)
+
+                disk_mtime = get_mtime(filepath)
+                if (
+                    disk_mtime is not None
+                    and (last_mtime is None or disk_mtime - last_mtime > 1e-6)
+                    and not overwrite_warned
+                ):
+                    status = "File changed on disk! Press Ctrl+S again to overwrite, or Ctrl+L to reload."
+                    overwrite_warned = True
+                    continue
+
+                save_file(root, filepath)
+                last_mtime = get_mtime(filepath)
+                dirty = False
+                overwrite_warned = False
+                status = f"Saved to {filepath}"
+
+            # --- Reload from Disk ---
+            elif ch == "\x0c":  # Ctrl + L
+                typing_in_progress = False
+                if not filepath or not os.path.exists(filepath):
+                    status = "No saved file on disk to reload."
+                    continue
+                if dirty and not reload_warned:
+                    status = "Discard unsaved changes and reload? Press Ctrl+L again to confirm."
+                    reload_warned = True
+                    continue
+                push_undo()
+                root = load_file(filepath)
+                last_mtime = get_mtime(filepath)
+                row_idx = min(row_idx, max(0, len(flatten(root)) - 1))
+                col_idx = 0
+                dirty = False
+                reload_warned = False
+                status = f"Reloaded {filepath} from disk (Ctrl+Z to undo)."
+
+            # --- Export ---
+            elif ch == "\x05":  # Ctrl + E
+                typing_in_progress = False
+                default_export = ""
+                if filepath:
+                    base, ext = os.path.splitext(filepath)
+                    default_export = base + (
+                        ".opml" if ext.lower() != ".opml" else ".txt"
+                    )
+                target = prompt_input(
+                    stdscr, "Export to (.txt or .opml): ", default_export
+                )
+                if target:
+                    save_file(root, target)
+                    status = f"Exported to {target}"
+                else:
+                    status = "Export cancelled."
+
+            # --- Open ---
+            elif ch == "\x0f":  # Ctrl + O
+                typing_in_progress = False
+                target = prompt_input(stdscr, "Open file (.txt or .opml): ")
+                if target:
+                    if os.path.exists(target):
+                        root = load_file(target)
+                        filepath = target
+                        last_mtime = get_mtime(filepath)
+                        row_idx, col_idx, scroll_offset = 0, 0, 0
+                        dirty = False
+                        undo_stack.clear()
+                        redo_stack.clear()
+                        status = f"Opened {filepath}"
+                    else:
+                        status = f"File not found: {target}"
+                else:
+                    status = "Open cancelled."
+
+            # --- Cursor Navigation ---
+            elif ch == curses.KEY_UP or action == "UP":
+                typing_in_progress = False
+                row_idx = max(0, row_idx - 1)
+                status = help_bar
+            elif ch == curses.KEY_DOWN or action == "DOWN":
+                typing_in_progress = False
+                row_idx = min(len(visible) - 1, row_idx + 1)
+                status = help_bar
+            elif ch == curses.KEY_LEFT or action == "LEFT":
+                typing_in_progress = False
+                if col_idx > 0:
+                    col_idx -= 1
+                elif row_idx > 0:
+                    row_idx -= 1
+                    col_idx = len(visible[row_idx][0].text)
+                status = help_bar
+            elif ch == curses.KEY_RIGHT or action == "RIGHT":
+                typing_in_progress = False
+                if col_idx < len(node.text):
+                    col_idx += 1
+                elif row_idx < len(visible) - 1:
+                    row_idx += 1
+                    col_idx = 0
+                status = help_bar
+
+            # --- Move Branch Up / Down ---
+            elif action == "MOVE_UP":
+                typing_in_progress = False
+                if idx > 0:
+                    push_undo()
+                    parent.children[idx - 1], parent.children[idx] = (
+                        parent.children[idx],
+                        parent.children[idx - 1],
+                    )
+                    dirty = True
+                    for i, (n, _, _, _) in enumerate(flatten(root)):
+                        if n is node:
+                            row_idx = i
+                            break
+            elif action == "MOVE_DOWN":
+                typing_in_progress = False
+                if idx < len(parent.children) - 1:
+                    push_undo()
+                    parent.children[idx + 1], parent.children[idx] = (
+                        parent.children[idx],
+                        parent.children[idx + 1],
+                    )
+                    dirty = True
+                    for i, (n, _, _, _) in enumerate(flatten(root)):
+                        if n is node:
+                            row_idx = i
+                            break
+
+            # --- Indent / Un-indent ---
+            elif action == "INDENT":
+                typing_in_progress = False
+                if idx > 0:
+                    push_undo()
+                    indent_node(node, parent, idx)
+                    dirty = True
+                else:
+                    status = (
+                        "Cannot indent: item is already the first in its group."
+                    )
+            elif action == "OUTDENT":
+                typing_in_progress = False
+                if parent is not root:
+                    push_undo()
+                    outdent_node(node, parent, idx, root)
+                    dirty = True
+                else:
+                    status = "Cannot un-indent: item is already at the top level."
+
+            # --- Direct Toggle Fold ---
+            elif ch == "\x06":  # Ctrl + F
+                typing_in_progress = False
+                if node.children:
+                    node.collapsed = not node.collapsed
+                    dirty = True
+
+            # --- Remove Current Branch (Item + Children) ---
+            elif ch == "\x12":  # Ctrl + R
+                typing_in_progress = False
+                push_undo()
+                parent.children.pop(idx)
+                if not root.children:
+                    root.children.append(Node(""))
+                new_visible = flatten(root)
+                row_idx = min(row_idx, len(new_visible) - 1)
+                col_idx = 0
+                dirty = True
+                status = "Removed branch (Ctrl+Z to undo)."
+
+            # --- Split / New Sibling ---
+            elif ch in ("\n", "\r", curses.KEY_ENTER):
+                typing_in_progress = False
+                push_undo()
+                left_text = node.text[:col_idx]
+                right_text = node.text[col_idx:]
+                node.text = left_text
+                new_node = Node(right_text)
+                parent.children.insert(idx + 1, new_node)
                 row_idx += 1
                 col_idx = 0
-            status = help_bar
-
-        # --- Move Branch Up / Down ---
-        elif action == "MOVE_UP":
-            typing_in_progress = False
-            if idx > 0:
-                push_undo()
-                parent.children[idx - 1], parent.children[idx] = (
-                    parent.children[idx],
-                    parent.children[idx - 1],
-                )
-                dirty = True
-                for i, (n, _, _, _) in enumerate(flatten(root)):
-                    if n is node:
-                        row_idx = i
-                        break
-        elif action == "MOVE_DOWN":
-            typing_in_progress = False
-            if idx < len(parent.children) - 1:
-                push_undo()
-                parent.children[idx + 1], parent.children[idx] = (
-                    parent.children[idx],
-                    parent.children[idx + 1],
-                )
-                dirty = True
-                for i, (n, _, _, _) in enumerate(flatten(root)):
-                    if n is node:
-                        row_idx = i
-                        break
-
-        # --- Indent / Un-indent ---
-        elif action == "INDENT":
-            typing_in_progress = False
-            if idx > 0:
-                push_undo()
-                indent_node(node, parent, idx)
-                dirty = True
-            else:
-                status = (
-                    "Cannot indent: item is already the first in its group."
-                )
-        elif action == "OUTDENT":
-            typing_in_progress = False
-            if parent is not root:
-                push_undo()
-                outdent_node(node, parent, idx, root)
-                dirty = True
-            else:
-                status = "Cannot un-indent: item is already at the top level."
-
-        # --- Direct Toggle Fold ---
-        elif ch == "\x06":  # Ctrl + F
-            typing_in_progress = False
-            if node.children:
-                node.collapsed = not node.collapsed
                 dirty = True
 
-        # --- Remove Current Branch (Item + Children) ---
-        elif ch == "\x12":  # Ctrl + R
-            typing_in_progress = False
-            push_undo()
-            parent.children.pop(idx)
-            if not root.children:
-                root.children.append(Node(""))
-            new_visible = flatten(root)
-            row_idx = min(row_idx, len(new_visible) - 1)
-            col_idx = 0
-            dirty = True
-            status = "Removed branch (Ctrl+Z to undo)."
+            # --- Delete / Merge ---
+            elif ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
+                if col_idx > 0:
+                    if not typing_in_progress:
+                        push_undo()
+                        typing_in_progress = True
+                    node.text = node.text[: col_idx - 1] + node.text[col_idx:]
+                    col_idx -= 1
+                    dirty = True
+                elif row_idx > 0 and not node.children:
+                    typing_in_progress = False
+                    push_undo()
+                    prev_node = visible[row_idx - 1][0]
+                    col_idx = len(prev_node.text)
+                    prev_node.text += node.text
+                    parent.children.pop(idx)
+                    row_idx -= 1
+                    dirty = True
 
-        # --- Split / New Sibling ---
-        elif ch in ("\n", "\r", curses.KEY_ENTER):
-            typing_in_progress = False
-            push_undo()
-            left_text = node.text[:col_idx]
-            right_text = node.text[col_idx:]
-            node.text = left_text
-            new_node = Node(right_text)
-            parent.children.insert(idx + 1, new_node)
-            row_idx += 1
-            col_idx = 0
-            dirty = True
-
-        # --- Delete / Merge ---
-        elif ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
-            if col_idx > 0:
+            # --- Regular Text Entry ---
+            elif isinstance(ch, str) and ch.isprintable():
                 if not typing_in_progress:
                     push_undo()
                     typing_in_progress = True
-                node.text = node.text[: col_idx - 1] + node.text[col_idx:]
-                col_idx -= 1
+                node.text = node.text[:col_idx] + ch + node.text[col_idx:]
+                col_idx += 1
                 dirty = True
-            elif row_idx > 0 and not node.children:
-                typing_in_progress = False
-                push_undo()
-                prev_node = visible[row_idx - 1][0]
-                col_idx = len(prev_node.text)
-                prev_node.text += node.text
-                parent.children.pop(idx)
-                row_idx -= 1
-                dirty = True
-
-        # --- Regular Text Entry ---
-        elif isinstance(ch, str) and ch.isprintable():
-            if not typing_in_progress:
-                push_undo()
-                typing_in_progress = True
-            node.text = node.text[:col_idx] + ch + node.text[col_idx:]
-            col_idx += 1
-            dirty = True
+    finally:
+        # Always disable focus reporting when exiting so the shell doesn't receive \033[I/\033[O
+        sys.stdout.write("\033[?1004l")
+        sys.stdout.flush()
 
 
 def print_help():
