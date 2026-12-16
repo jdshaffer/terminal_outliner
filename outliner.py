@@ -18,6 +18,7 @@
 
 
 #!/usr/bin/env python3
+import copy
 import curses
 import os
 import sys
@@ -132,6 +133,27 @@ def find_parent(current, target):
     return None
 
 
+def indent_node(node, parent, idx):
+    if idx > 0:
+        prev_sibling = parent.children[idx - 1]
+        parent.children.pop(idx)
+        prev_sibling.children.append(node)
+        prev_sibling.collapsed = False
+        return True
+    return False
+
+
+def outdent_node(node, parent, idx, root):
+    if parent is not root:
+        grandparent = find_parent(root, parent)
+        if grandparent is not None:
+            p_idx = grandparent.children.index(parent)
+            parent.children.pop(idx)
+            grandparent.children.insert(p_idx + 1, node)
+            return True
+    return False
+
+
 def prompt_input(stdscr, prompt_text, initial=""):
     """Bottom-bar text prompt for Open / Save / Export filenames."""
     h, w = stdscr.getmaxyx()
@@ -164,8 +186,93 @@ def prompt_input(stdscr, prompt_text, initial=""):
             pos += 1
 
 
+def show_help_overlay(stdscr):
+    """Display a full-screen keyboard shortcut cheat sheet until any key is pressed."""
+    curses.curs_set(0)
+    stdscr.erase()
+    h, w = stdscr.getmaxyx()
+
+    lines = [
+        ("OUTLINER.PY — KEYBOARD SHORTCUTS", curses.A_BOLD),
+        ("", curses.A_NORMAL),
+        ("CURSOR & EDITING", curses.A_BOLD),
+        ("  Up / Down Arrows       Move between visible items", curses.A_NORMAL),
+        (
+            "  Left / Right Arrows    Move cursor through characters (wraps across lines)",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Enter                  Split current line at cursor into a new item below",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Backspace              Delete character; at start of item, merge into item above",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Ctrl + Z               Undo last edit or structural change (up to 100 steps)",
+            curses.A_NORMAL,
+        ),
+        ("  Ctrl + Y               Redo", curses.A_NORMAL),
+        ("", curses.A_NORMAL),
+        ("BRANCH & TREE STRUCTURE", curses.A_BOLD),
+        (
+            "  Shift + Up / Down      Move current branch (item + children) up or down",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Shift + Right          Reveal children if collapsed; otherwise indent branch",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Shift + Left           Collapse children if expanded; otherwise un-indent branch",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Tab / Shift + Tab      Indent / un-indent current branch directly",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Ctrl + F               Toggle fold (collapse or reveal) on current branch",
+            curses.A_NORMAL,
+        ),
+        ("", curses.A_NORMAL),
+        ("FILE & PROGRAM CONTROLS", curses.A_BOLD),
+        ("  Ctrl + O               Open a .txt or .opml file", curses.A_NORMAL),
+        (
+            "  Ctrl + S               Save to current file (prompts if untitled)",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Ctrl + E               Export a copy to another filename or format (.txt / .opml)",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Ctrl + K  (or F1)      Show this keyboard shortcut list",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Ctrl + Q               Quit (press twice if there are unsaved changes)",
+            curses.A_NORMAL,
+        ),
+    ]
+
+    for row, (text, attr) in enumerate(lines[: max(1, h - 2)]):
+        stdscr.addstr(row, 0, text[: w - 1], attr)
+
+    stdscr.addstr(
+        h - 1,
+        0,
+        "Press any key to return to your outline..."[: w - 1],
+        curses.A_REVERSE,
+    )
+    stdscr.refresh()
+    stdscr.get_wch()
+    curses.curs_set(1)
+
+
 def parse_escape_sequence(stdscr):
-    """Handle Shift+Arrow escape sequences across xterm/macOS/Linux terminals."""
+    """Handle Shift+Arrow, Shift+Tab, and F1 escape sequences across macOS/Linux terminals."""
     stdscr.nodelay(True)
     seq = []
     while True:
@@ -181,6 +288,9 @@ def parse_escape_sequence(stdscr):
         "[1;2B": "SHIFT_DOWN",
         "[1;2C": "SHIFT_RIGHT",
         "[1;2D": "SHIFT_LEFT",
+        "[Z": "SHIFT_TAB",
+        "OP": "HELP",  # Standard xterm/macOS F1 sequence
+        "[11~": "HELP",  # Alternative F1 sequence
         "[A": "UP",
         "[B": "DOWN",
         "[C": "RIGHT",
@@ -205,7 +315,18 @@ def main(stdscr, initial_path=None):
     scroll_offset = 0
     dirty = False
     quit_warned = False
-    help_bar = "←/→/↑/↓ move | Shift+Arrows arrange | Ctrl+Space fold | Ctrl+O open | Ctrl+S save | Ctrl+E export | Ctrl+Q quit"
+
+    undo_stack = []
+    redo_stack = []
+    typing_in_progress = False
+
+    def push_undo():
+        undo_stack.append((copy.deepcopy(root), row_idx, col_idx))
+        if len(undo_stack) > 100:
+            undo_stack.pop(0)
+        redo_stack.clear()
+
+    help_bar = "←/→/↑/↓ move | tab/s-tab indent | ctrl-f fold | ctrl-s save | ctrl-k shortcut help"
     status = help_bar
 
     while True:
@@ -265,17 +386,49 @@ def main(stdscr, initial_path=None):
             action = "SHIFT_RIGHT"
         elif ch == curses.KEY_SLEFT:
             action = "SHIFT_LEFT"
+        elif ch == curses.KEY_BTAB:
+            action = "SHIFT_TAB"
+        elif ch == curses.KEY_F1:
+            action = "HELP"
+
+        # --- Help Overlay ---
+        if ch == "\x0b" or action == "HELP":  # Ctrl + K or F1
+            show_help_overlay(stdscr)
+            status = help_bar
 
         # --- Quit ---
-        if ch == "\x11":  # Ctrl + Q
+        elif ch == "\x11":  # Ctrl + Q
             if dirty and not quit_warned:
                 status = "Unsaved changes! Press Ctrl+Q again to quit without saving, or Ctrl+S to save."
                 quit_warned = True
                 continue
             break
 
+        # --- Undo ---
+        elif ch == "\x1a":  # Ctrl + Z
+            if undo_stack:
+                redo_stack.append((copy.deepcopy(root), row_idx, col_idx))
+                root, row_idx, col_idx = undo_stack.pop()
+                typing_in_progress = False
+                dirty = True
+                status = "Undone."
+            else:
+                status = "Nothing to undo."
+
+        # --- Redo ---
+        elif ch == "\x19":  # Ctrl + Y
+            if redo_stack:
+                undo_stack.append((copy.deepcopy(root), row_idx, col_idx))
+                root, row_idx, col_idx = redo_stack.pop()
+                typing_in_progress = False
+                dirty = True
+                status = "Redone."
+            else:
+                status = "Nothing to redo."
+
         # --- Save ---
         elif ch == "\x13":  # Ctrl + S
+            typing_in_progress = False
             if not filepath:
                 entered = prompt_input(
                     stdscr, "Save as (.txt or .opml): ", "outline.txt"
@@ -290,6 +443,7 @@ def main(stdscr, initial_path=None):
 
         # --- Export ---
         elif ch == "\x05":  # Ctrl + E
+            typing_in_progress = False
             default_export = ""
             if filepath:
                 base, ext = os.path.splitext(filepath)
@@ -307,6 +461,7 @@ def main(stdscr, initial_path=None):
 
         # --- Open ---
         elif ch == "\x0f":  # Ctrl + O
+            typing_in_progress = False
             target = prompt_input(stdscr, "Open file (.txt or .opml): ")
             if target:
                 if os.path.exists(target):
@@ -314,6 +469,8 @@ def main(stdscr, initial_path=None):
                     filepath = target
                     row_idx, col_idx, scroll_offset = 0, 0, 0
                     dirty = False
+                    undo_stack.clear()
+                    redo_stack.clear()
                     status = f"Opened {filepath}"
                 else:
                     status = f"File not found: {target}"
@@ -322,12 +479,15 @@ def main(stdscr, initial_path=None):
 
         # --- Cursor Navigation ---
         elif ch == curses.KEY_UP or action == "UP":
+            typing_in_progress = False
             row_idx = max(0, row_idx - 1)
             status = help_bar
         elif ch == curses.KEY_DOWN or action == "DOWN":
+            typing_in_progress = False
             row_idx = min(len(visible) - 1, row_idx + 1)
             status = help_bar
         elif ch == curses.KEY_LEFT or action == "LEFT":
+            typing_in_progress = False
             if col_idx > 0:
                 col_idx -= 1
             elif row_idx > 0:
@@ -335,6 +495,7 @@ def main(stdscr, initial_path=None):
                 col_idx = len(visible[row_idx][0].text)
             status = help_bar
         elif ch == curses.KEY_RIGHT or action == "RIGHT":
+            typing_in_progress = False
             if col_idx < len(node.text):
                 col_idx += 1
             elif row_idx < len(visible) - 1:
@@ -344,7 +505,9 @@ def main(stdscr, initial_path=None):
 
         # --- Move Branch Up / Down ---
         elif action == "SHIFT_UP":
+            typing_in_progress = False
             if idx > 0:
+                push_undo()
                 parent.children[idx - 1], parent.children[idx] = (
                     parent.children[idx],
                     parent.children[idx - 1],
@@ -355,7 +518,9 @@ def main(stdscr, initial_path=None):
                         row_idx = i
                         break
         elif action == "SHIFT_DOWN":
+            typing_in_progress = False
             if idx < len(parent.children) - 1:
+                push_undo()
                 parent.children[idx + 1], parent.children[idx] = (
                     parent.children[idx],
                     parent.children[idx + 1],
@@ -366,30 +531,62 @@ def main(stdscr, initial_path=None):
                         row_idx = i
                         break
 
-        # --- Indent / Un-indent Branch ---
-        elif ch == "\t" or action == "SHIFT_RIGHT":
-            if idx > 0:
-                prev_sibling = parent.children[idx - 1]
-                parent.children.pop(idx)
-                prev_sibling.children.append(node)
-                prev_sibling.collapsed = False
+        # --- Shift + Right: Reveal collapsed branch first, otherwise indent ---
+        elif action == "SHIFT_RIGHT":
+            typing_in_progress = False
+            if node.children and node.collapsed:
+                node.collapsed = False
+            elif idx > 0:
+                push_undo()
+                indent_node(node, parent, idx)
                 dirty = True
-        elif ch == curses.KEY_BTAB or action == "SHIFT_LEFT":
-            if parent is not root:
-                grandparent = find_parent(root, parent)
-                if grandparent is not None:
-                    p_idx = grandparent.children.index(parent)
-                    parent.children.pop(idx)
-                    grandparent.children.insert(p_idx + 1, node)
-                    dirty = True
+            else:
+                status = (
+                    "Cannot indent: item is already the first in its group."
+                )
 
-        # --- Collapse / Reveal Branch ---
-        elif ch == "\x00":  # Ctrl + Space
+        # --- Shift + Left: Collapse expanded branch first, otherwise un-indent ---
+        elif action == "SHIFT_LEFT":
+            typing_in_progress = False
+            if node.children and not node.collapsed:
+                node.collapsed = True
+            elif parent is not root:
+                push_undo()
+                outdent_node(node, parent, idx, root)
+                dirty = True
+            else:
+                status = "Cannot un-indent: item is already at the top level."
+
+        # --- Tab / Shift + Tab: Direct Indent / Un-indent ---
+        elif ch in ("\t", 9):
+            typing_in_progress = False
+            if idx > 0:
+                push_undo()
+                indent_node(node, parent, idx)
+                dirty = True
+            else:
+                status = (
+                    "Cannot indent: item is already the first in its group."
+                )
+        elif action == "SHIFT_TAB":
+            typing_in_progress = False
+            if parent is not root:
+                push_undo()
+                outdent_node(node, parent, idx, root)
+                dirty = True
+            else:
+                status = "Cannot un-indent: item is already at the top level."
+
+        # --- Direct Toggle Fold ---
+        elif ch == "\x06":  # Ctrl + F
+            typing_in_progress = False
             if node.children:
                 node.collapsed = not node.collapsed
 
         # --- Split / New Sibling ---
         elif ch in ("\n", "\r", curses.KEY_ENTER):
+            typing_in_progress = False
+            push_undo()
             left_text = node.text[:col_idx]
             right_text = node.text[col_idx:]
             node.text = left_text
@@ -402,10 +599,15 @@ def main(stdscr, initial_path=None):
         # --- Delete / Merge ---
         elif ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
             if col_idx > 0:
+                if not typing_in_progress:
+                    push_undo()
+                    typing_in_progress = True
                 node.text = node.text[: col_idx - 1] + node.text[col_idx:]
                 col_idx -= 1
                 dirty = True
             elif row_idx > 0 and not node.children:
+                typing_in_progress = False
+                push_undo()
                 prev_node = visible[row_idx - 1][0]
                 col_idx = len(prev_node.text)
                 prev_node.text += node.text
@@ -415,6 +617,9 @@ def main(stdscr, initial_path=None):
 
         # --- Regular Text Entry ---
         elif isinstance(ch, str) and ch.isprintable():
+            if not typing_in_progress:
+                push_undo()
+                typing_in_progress = True
             node.text = node.text[:col_idx] + ch + node.text[col_idx:]
             col_idx += 1
             dirty = True
@@ -423,10 +628,10 @@ def main(stdscr, initial_path=None):
 def print_help():
     print(
         "Usage:\n"
-        "  outline.py                         Start a new blank outline\n"
-        "  outline.py <file.txt|file.opml>    Open or create an outline file\n"
-        "  outline.py <in> --export <out>     Convert between .txt and .opml\n"
-        "  outline.py -h | --help             Show this help message"
+        "  python3 outliner.py                         Start a new blank outline\n"
+        "  python3 outliner.py <file.txt|file.opml>    Open or create an outline file\n"
+        "  python3 outliner.py <in> --export <out>     Convert between .txt and .opml\n"
+        "  python3 outliner.py -h | --help             Show this help message"
     )
 
 
