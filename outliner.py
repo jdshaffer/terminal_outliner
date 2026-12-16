@@ -84,7 +84,7 @@ def save_txt(root, path):
     def walk(node, depth):
         for child in node.children:
             marker = "+" if (child.children and child.collapsed) else "-"
-            lines.append(f"{'\t' * depth}{marker} {child.text}")
+            lines.append(("\t" * depth) + f"{marker} {child.text}")
             walk(child, depth + 1)
 
     walk(root, 0)
