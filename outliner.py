@@ -259,67 +259,67 @@ def show_help_overlay(stdscr):
         ("OUTLINER.PY — KEYBOARD SHORTCUTS", curses.A_BOLD),
         ("", curses.A_NORMAL),
         ("CURSOR & EDITING", curses.A_BOLD),
-        ("  Up / Down Arrows       Move between visible items", curses.A_NORMAL),
+        ("  Up / Down Arrows          Move between visible items", curses.A_NORMAL),
         (
-            "  Left / Right Arrows    Move cursor through characters (wraps across lines)",
+            "  Left / Right Arrows       Move cursor through characters (wraps across lines)",
             curses.A_NORMAL,
         ),
         (
-            "  Enter                  Split current line at cursor into a new item below",
+            "  Enter                     Split current line at cursor into a new item below",
             curses.A_NORMAL,
         ),
         (
-            "  Backspace              Delete character; at start of item, merge into item above",
+            "  Backspace                 Delete character; at start of item, merge into item above",
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + D               Delete current branch (item + all children under it)",
+            "  Ctrl + D                  Delete current branch (item + all children under it)",
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + Z               Undo last edit or structural change (up to 100 steps)",
+            "  Ctrl + Z                  Undo last edit or structural change (up to 100 steps)",
             curses.A_NORMAL,
         ),
-        ("  Ctrl + Y               Redo", curses.A_NORMAL),
+        ("  Ctrl + Y                  Redo", curses.A_NORMAL),
         ("", curses.A_NORMAL),
         ("BRANCH & TREE STRUCTURE", curses.A_BOLD),
         (
-            "  Shift + Up / Down      Move current branch (item + children) up or down",
+            "  Ctrl + P  (or Ctrl+Up)    Move current branch (item + children) up among siblings",
             curses.A_NORMAL,
         ),
         (
-            "  Shift + Right          Reveal children if collapsed; otherwise indent branch",
+            "  Ctrl + N  (or Ctrl+Dn)    Move current branch (item + children) down among siblings",
             curses.A_NORMAL,
         ),
         (
-            "  Shift + Left           Collapse children if expanded; otherwise un-indent branch",
+            "  Ctrl + ]  (or Tab)        Indent current branch under previous sibling",
             curses.A_NORMAL,
         ),
         (
-            "  Tab / Shift + Tab      Indent / un-indent current branch directly",
+            "  Ctrl + [  (or Shift+Tab)  Un-indent current branch one level up",
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + F               Toggle fold (collapse or reveal) on current branch",
+            "  Ctrl + F                  Toggle fold (collapse or reveal) on current branch",
             curses.A_NORMAL,
         ),
         ("", curses.A_NORMAL),
         ("FILE & PROGRAM CONTROLS", curses.A_BOLD),
-        ("  Ctrl + O               Open a .txt or .opml file", curses.A_NORMAL),
+        ("  Ctrl + O                  Open a .txt or .opml file", curses.A_NORMAL),
         (
-            "  Ctrl + S               Save to current file (prompts if untitled)",
+            "  Ctrl + S                  Save to current file (prompts if untitled)",
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + E               Export a copy to another filename or format (.txt / .opml)",
+            "  Ctrl + E                  Export a copy to another filename or format (.txt / .opml)",
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + K  (or F1)      Show this keyboard shortcut list",
+            "  Ctrl + K  (or F1)         Show this keyboard shortcut list",
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + Q               Quit (press twice if there are unsaved changes)",
+            "  Ctrl + Q                  Quit (press twice if there are unsaved changes)",
             curses.A_NORMAL,
         ),
     ]
@@ -339,7 +339,7 @@ def show_help_overlay(stdscr):
 
 
 def parse_escape_sequence(stdscr):
-    """Handle Shift+Arrow, Shift+Tab, and F1 escape sequences across macOS/Linux terminals."""
+    """Handle Ctrl+Arrow, Shift+Tab, and F1 escape sequences across macOS/Linux terminals."""
     stdscr.nodelay(True)
     seq = []
     while True:
@@ -351,11 +351,9 @@ def parse_escape_sequence(stdscr):
 
     joined = "".join(seq)
     mapping = {
-        "[1;2A": "SHIFT_UP",
-        "[1;2B": "SHIFT_DOWN",
-        "[1;2C": "SHIFT_RIGHT",
-        "[1;2D": "SHIFT_LEFT",
-        "[Z": "SHIFT_TAB",
+        "[1;5A": "MOVE_UP",
+        "[1;5B": "MOVE_DOWN",
+        "[Z": "OUTDENT",
         "OP": "HELP",
         "[11~": "HELP",
         "[A": "UP",
@@ -445,16 +443,14 @@ def main(stdscr, initial_path=None):
         action = None
         if ch == "\x1b":
             action = parse_escape_sequence(stdscr)
-        elif ch == curses.KEY_SR:
-            action = "SHIFT_UP"
-        elif ch == curses.KEY_SF:
-            action = "SHIFT_DOWN"
-        elif ch == curses.KEY_SRIGHT:
-            action = "SHIFT_RIGHT"
-        elif ch == curses.KEY_SLEFT:
-            action = "SHIFT_LEFT"
+        elif ch == "\x10":  # Ctrl + P
+            action = "MOVE_UP"
+        elif ch == "\x0e":  # Ctrl + N
+            action = "MOVE_DOWN"
+        elif ch in ("\t", 9, "\x1d"):  # Tab or Ctrl + ]
+            action = "INDENT"
         elif ch == curses.KEY_BTAB:
-            action = "SHIFT_TAB"
+            action = "OUTDENT"
         elif ch == curses.KEY_F1:
             action = "HELP"
 
@@ -571,7 +567,7 @@ def main(stdscr, initial_path=None):
             status = help_bar
 
         # --- Move Branch Up / Down ---
-        elif action == "SHIFT_UP":
+        elif action == "MOVE_UP":
             typing_in_progress = False
             if idx > 0:
                 push_undo()
@@ -584,7 +580,7 @@ def main(stdscr, initial_path=None):
                     if n is node:
                         row_idx = i
                         break
-        elif action == "SHIFT_DOWN":
+        elif action == "MOVE_DOWN":
             typing_in_progress = False
             if idx < len(parent.children) - 1:
                 push_undo()
@@ -598,36 +594,8 @@ def main(stdscr, initial_path=None):
                         row_idx = i
                         break
 
-        # --- Shift + Right: Reveal collapsed branch first, otherwise indent ---
-        elif action == "SHIFT_RIGHT":
-            typing_in_progress = False
-            if node.children and node.collapsed:
-                node.collapsed = False
-                dirty = True
-            elif idx > 0:
-                push_undo()
-                indent_node(node, parent, idx)
-                dirty = True
-            else:
-                status = (
-                    "Cannot indent: item is already the first in its group."
-                )
-
-        # --- Shift + Left: Collapse expanded branch first, otherwise un-indent ---
-        elif action == "SHIFT_LEFT":
-            typing_in_progress = False
-            if node.children and not node.collapsed:
-                node.collapsed = True
-                dirty = True
-            elif parent is not root:
-                push_undo()
-                outdent_node(node, parent, idx, root)
-                dirty = True
-            else:
-                status = "Cannot un-indent: item is already at the top level."
-
-        # --- Tab / Shift + Tab: Direct Indent / Un-indent ---
-        elif ch in ("\t", 9):
+        # --- Indent / Un-indent ---
+        elif action == "INDENT":
             typing_in_progress = False
             if idx > 0:
                 push_undo()
@@ -637,7 +605,7 @@ def main(stdscr, initial_path=None):
                 status = (
                     "Cannot indent: item is already the first in its group."
                 )
-        elif action == "SHIFT_TAB":
+        elif action == "OUTDENT":
             typing_in_progress = False
             if parent is not root:
                 push_undo()
