@@ -14,7 +14,7 @@
 #    - Linux or MacOS terminal
 #
 # IN-PROGRAM HELP
-#    - Press ctrl-k for onscreen help
+#    - Press ctrl-g for onscreen help
 # 
 # ===================================================================================
 
@@ -315,7 +315,7 @@ def show_help_overlay(stdscr):
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + K  (or F1)         Show this keyboard shortcut list",
+            "  Ctrl + G  (or F1)         Show this guide to keyboard shortcut",
             curses.A_NORMAL,
         ),
         (
@@ -409,7 +409,7 @@ def main(stdscr, initial_path=None):
             undo_stack.pop(0)
         redo_stack.clear()
 
-    help_bar = "←/→/↑/↓ move | tab/s-tab indent | ctrl-f fold | ctrl-s save | ctrl-k shortcut help"
+    help_bar = "←/→/↑/↓ move | tab/s-tab indent | ctrl-f fold | ctrl-r remove | ctrl-g guide"
     status = help_bar
 
     while True:
@@ -474,7 +474,7 @@ def main(stdscr, initial_path=None):
             action = "HELP"
 
         # --- Help Overlay ---
-        if ch == "\x0b" or action == "HELP":  # Ctrl + K or F1
+        if ch == "\x07" or action == "HELP":  # Ctrl + G or F1
             show_help_overlay(stdscr)
             status = help_bar
 
