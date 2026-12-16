@@ -173,6 +173,13 @@ def save_file(root, path):
         save_txt(root, path)
 
 
+def get_mtime(path):
+    try:
+        return os.path.getmtime(path) if path else None
+    except OSError:
+        return None
+
+
 def flatten(root):
     visible = []
 
@@ -307,7 +314,11 @@ def show_help_overlay(stdscr):
         ("FILE & PROGRAM CONTROLS", curses.A_BOLD),
         ("  Ctrl + O                  Open a .txt or .opml file", curses.A_NORMAL),
         (
-            "  Ctrl + S                  Save to current file (prompts if untitled)",
+            "  Ctrl + L                  Reload current file from disk",
+            curses.A_NORMAL,
+        ),
+        (
+            "  Ctrl + S                  Save to current file (warns if modified on disk)",
             curses.A_NORMAL,
         ),
         (
@@ -315,7 +326,7 @@ def show_help_overlay(stdscr):
             curses.A_NORMAL,
         ),
         (
-            "  Ctrl + G  (or F1)         Show this guide to keyboard shortcut",
+            "  Ctrl + G  (or F1)         Show this keyboard shortcut list",
             curses.A_NORMAL,
         ),
         (
@@ -390,14 +401,18 @@ def main(stdscr, initial_path=None):
     filepath = initial_path
     if filepath and os.path.exists(filepath):
         root = load_file(filepath)
+        last_mtime = get_mtime(filepath)
     else:
         root = Node("ROOT", [Node("")])
+        last_mtime = None
 
     row_idx = 0
     col_idx = 0
     scroll_offset = 0
     dirty = False
     quit_warned = False
+    overwrite_warned = False
+    reload_warned = False
 
     undo_stack = []
     redo_stack = []
@@ -409,7 +424,7 @@ def main(stdscr, initial_path=None):
             undo_stack.pop(0)
         redo_stack.clear()
 
-    help_bar = "←/→/↑/↓ move | tab/s-tab indent | ctrl-f fold | ctrl-r remove | ctrl-g guide"
+    help_bar = "tab/s-tab indent | ctrl-f fold | ctrl-r remove | ctrl-l reload | ctrl-g guide"
     status = help_bar
 
     while True:
@@ -458,6 +473,10 @@ def main(stdscr, initial_path=None):
 
         if ch != "\x11":
             quit_warned = False
+        if ch != "\x13":
+            overwrite_warned = False
+        if ch != "\x0c":
+            reload_warned = False
 
         action = None
         if ch == "\x1b":
@@ -519,9 +538,42 @@ def main(stdscr, initial_path=None):
                     status = "Save cancelled."
                     continue
                 filepath = entered
+                last_mtime = get_mtime(filepath)
+
+            disk_mtime = get_mtime(filepath)
+            if (
+                disk_mtime is not None
+                and (last_mtime is None or disk_mtime - last_mtime > 1e-6)
+                and not overwrite_warned
+            ):
+                status = "File changed on disk! Press Ctrl+S again to overwrite, or Ctrl+L to reload."
+                overwrite_warned = True
+                continue
+
             save_file(root, filepath)
+            last_mtime = get_mtime(filepath)
             dirty = False
+            overwrite_warned = False
             status = f"Saved to {filepath}"
+
+        # --- Reload from Disk ---
+        elif ch == "\x0c":  # Ctrl + L
+            typing_in_progress = False
+            if not filepath or not os.path.exists(filepath):
+                status = "No saved file on disk to reload."
+                continue
+            if dirty and not reload_warned:
+                status = "Discard unsaved changes and reload? Press Ctrl+L again to confirm."
+                reload_warned = True
+                continue
+            push_undo()
+            root = load_file(filepath)
+            last_mtime = get_mtime(filepath)
+            row_idx = min(row_idx, max(0, len(flatten(root)) - 1))
+            col_idx = 0
+            dirty = False
+            reload_warned = False
+            status = f"Reloaded {filepath} from disk (Ctrl+Z to undo)."
 
         # --- Export ---
         elif ch == "\x05":  # Ctrl + E
@@ -549,6 +601,7 @@ def main(stdscr, initial_path=None):
                 if os.path.exists(target):
                     root = load_file(target)
                     filepath = target
+                    last_mtime = get_mtime(filepath)
                     row_idx, col_idx, scroll_offset = 0, 0, 0
                     dirty = False
                     undo_stack.clear()
