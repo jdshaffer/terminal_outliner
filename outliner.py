@@ -380,6 +380,9 @@ def main(stdscr, initial_path=None):
     curses.raw()
     curses.curs_set(1)
     stdscr.keypad(True)
+    if curses.has_colors():
+        curses.start_color()
+        curses.use_default_colors()
 
     KEY_CTRL_UP = get_terminfo_keycode("kUP5")
     KEY_CTRL_DOWN = get_terminfo_keycode("kDN5")
@@ -441,7 +444,8 @@ def main(stdscr, initial_path=None):
             prefix = "  " * d
             bullet = ("▸ " if n.collapsed else "▾ ") if n.children else "• "
             line = f"{prefix}{bullet}{n.text}"[: w - 1]
-            stdscr.addstr(screen_r + 1, 0, line)
+            attr = curses.A_BOLD if v_idx == row_idx else curses.A_NORMAL
+            stdscr.addstr(screen_r + 1, 0, line, attr)
 
         stdscr.addstr(h - 1, 0, status[: w - 1], curses.A_DIM)
 
