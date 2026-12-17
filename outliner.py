@@ -1,7 +1,7 @@
 # ===================================================================================
 # outliner.py -— A Portable Terminal Outliner
 # Jeffrey D. Shaffer & Gemini
-# 2026-12-17
+# 2026-12-18
 # ===================================================================================
 # A lightweight, dependency-free terminal outliner written in standard Python 3.
 # Supports modeless editing, branch folding, and seamless conversion between
@@ -16,6 +16,27 @@
 # IN-PROGRAM HELP
 #    - Press ctrl-g for onscreen help
 # 
+# ===================================================================================
+
+
+# ===================================================================================
+# outliner.py -— A Portable Terminal Outliner
+# Jeffrey D. Shaffer & Gemini
+# 2026-12-18
+# ===================================================================================
+# A lightweight, dependency-free terminal outliner written in standard Python 3.
+# Supports modeless editing, branch folding, word wrapping, and seamless conversion
+# between tab-indented plain text (.txt) and OPML (.opml) files.
+#
+# ===================================================================================
+#
+# REQUIREMENTS
+#    - Python 3.9+ (uses only built-in standard library modules)
+#    - Linux or MacOS terminal
+#
+# IN-PROGRAM HELP
+#    - Press ctrl-g for onscreen help
+#
 # ===================================================================================
 
 
@@ -193,6 +214,38 @@ def flatten(root):
     return visible
 
 
+def wrap_node_text(text, max_width):
+    """Split text into (start_col, end_col, slice_str) chunks wrapped at word boundaries."""
+    if max_width <= 0:
+        return [(0, len(text), text)]
+    if not text:
+        return [(0, 0, "")]
+
+    lines = []
+    start = 0
+    length = len(text)
+
+    while start < length:
+        if length - start <= max_width:
+            lines.append((start, length, text[start:]))
+            break
+
+        # Look backwards from max_width for a space to wrap cleanly
+        end = start + max_width
+        break_at = text.rfind(" ", start, end + 1)
+
+        if break_at > start:
+            lines.append((start, break_at, text[start:break_at]))
+            # Skip the single space at the wrap point so the next line doesn't start indented
+            start = break_at + 1
+        else:
+            # No space found (very long word/URL): hard-wrap at max_width
+            lines.append((start, end, text[start:end]))
+            start = end
+
+    return lines
+
+
 def find_parent(current, target):
     for child in current.children:
         if child is target:
@@ -272,7 +325,7 @@ def show_help_overlay(stdscr):
             ("OUTLINER.PY — KEYBOARD SHORTCUTS", curses.A_BOLD),
             ("", curses.A_NORMAL),
             ("CURSOR & EDITING", curses.A_BOLD),
-            ("  Up / Down Arrows          Move between visible items", curses.A_NORMAL),
+            ("  Up / Down Arrows          Move between visible / wrapped lines", curses.A_NORMAL),
             (
                 "  Left / Right Arrows       Move cursor through characters (wraps across lines)",
                 curses.A_NORMAL,
@@ -489,26 +542,55 @@ def main(stdscr, initial_path=None):
             stdscr.addstr(0, 0, title[: w - 1], curses.A_BOLD)
 
             max_rows = max(1, h - 3)
-            if row_idx < scroll_offset:
-                scroll_offset = row_idx
-            elif row_idx >= scroll_offset + max_rows:
-                scroll_offset = row_idx - max_rows + 1
 
-            for screen_r in range(max_rows):
-                v_idx = scroll_offset + screen_r
-                if v_idx >= len(visible):
-                    break
-                n, d, _, _ = visible[v_idx]
+            # Build visual lines across all visible nodes
+            visual_lines = []
+            cursor_visual_row = 0
+            cursor_x = 0
+            cursor_found = False
+
+            for v_idx, (n, d, _, _) in enumerate(visible):
+                indent_px = d * 2
                 prefix = "  " * d
                 bullet = ("▸ " if n.collapsed else "▾ ") if n.children else "• "
-                line = f"{prefix}{bullet}{n.text}"[: w - 1]
+                cont_prefix = prefix + "  "  # Align wrapped lines with the text, not the bullet
+                avail_w = max(1, (w - 1) - (indent_px + 2))
+
+                chunks = wrap_node_text(n.text, avail_w)
+                for c_idx, (start_c, end_c, chunk_str) in enumerate(chunks):
+                    full_line = (prefix + bullet if c_idx == 0 else cont_prefix) + chunk_str
+                    v_row_idx = len(visual_lines)
+                    visual_lines.append((v_idx, start_c, end_c, chunk_str, full_line))
+
+                    # Track where the cursor falls on the wrapped lines
+                    if v_idx == row_idx and not cursor_found:
+                        if start_c <= col_idx <= end_c:
+                            cursor_visual_row = v_row_idx
+                            cursor_x = min(w - 1, indent_px + 2 + (col_idx - start_c))
+                            cursor_found = True
+                        elif c_idx == len(chunks) - 1:
+                            # Fallback if col_idx landed on a skipped wrap space
+                            cursor_visual_row = v_row_idx
+                            cursor_x = min(w - 1, indent_px + 2 + len(chunk_str))
+                            cursor_found = True
+
+            # Scroll based on visual rows rather than node count
+            if cursor_visual_row < scroll_offset:
+                scroll_offset = cursor_visual_row
+            elif cursor_visual_row >= scroll_offset + max_rows:
+                scroll_offset = cursor_visual_row - max_rows + 1
+
+            for screen_r in range(max_rows):
+                vl_idx = scroll_offset + screen_r
+                if vl_idx >= len(visual_lines):
+                    break
+                v_idx, _, _, _, line_str = visual_lines[vl_idx]
                 attr = curses.A_BOLD if v_idx == row_idx else curses.A_NORMAL
-                stdscr.addstr(screen_r + 1, 0, line, attr)
+                stdscr.addstr(screen_r + 1, 0, line_str[: w - 1], attr)
 
             stdscr.addstr(h - 1, 0, status[: w - 1], curses.A_DIM)
 
-            cursor_y = (row_idx - scroll_offset) + 1
-            cursor_x = min(w - 1, (depth * 2) + 2 + col_idx)
+            cursor_y = (cursor_visual_row - scroll_offset) + 1
             stdscr.move(cursor_y, cursor_x)
             stdscr.refresh()
 
@@ -694,11 +776,21 @@ def main(stdscr, initial_path=None):
             # --- Cursor Navigation ---
             elif ch == curses.KEY_UP or action == "UP":
                 typing_in_progress = False
-                row_idx = max(0, row_idx - 1)
+                if cursor_visual_row > 0:
+                    _, cur_start, _, _, _ = visual_lines[cursor_visual_row]
+                    col_offset = max(0, col_idx - cur_start)
+                    target_v_idx, t_start, t_end, _, _ = visual_lines[cursor_visual_row - 1]
+                    row_idx = target_v_idx
+                    col_idx = min(t_end, t_start + col_offset)
                 status = help_bar
             elif ch == curses.KEY_DOWN or action == "DOWN":
                 typing_in_progress = False
-                row_idx = min(len(visible) - 1, row_idx + 1)
+                if cursor_visual_row < len(visual_lines) - 1:
+                    _, cur_start, _, _, _ = visual_lines[cursor_visual_row]
+                    col_offset = max(0, col_idx - cur_start)
+                    target_v_idx, t_start, t_end, _, _ = visual_lines[cursor_visual_row + 1]
+                    row_idx = target_v_idx
+                    col_idx = min(t_end, t_start + col_offset)
                 status = help_bar
             elif ch == curses.KEY_LEFT or action == "LEFT":
                 typing_in_progress = False
