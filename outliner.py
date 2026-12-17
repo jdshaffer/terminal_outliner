@@ -359,27 +359,38 @@ def show_help_overlay(stdscr):
 
 def parse_escape_sequence(stdscr):
     """Handle Ctrl+Arrow, Shift+Tab, F1, and focus-reporting escape sequences."""
-    stdscr.nodelay(True)
+    stdscr.timeout(25)  # Give the terminal up to 25ms to deliver the rest of the sequence
     seq = []
-    while True:
-        c = stdscr.getch()
-        if c == -1:
-            break
-        seq.append(chr(c))
-    stdscr.nodelay(False)
-    stdscr.timeout(2000)
+    try:
+        while True:
+            c = stdscr.getch()
+            if c == -1:
+                break
+            seq.append(chr(c))
+            # Stop early if we hit a common terminator character
+            if seq and (seq[-1].isalpha() or seq[-1] == "~"):
+                if "".join(seq) not in ("[", "O"):
+                    break
+    finally:
+        stdscr.timeout(2000)
 
     joined = "".join(seq)
     mapping = {
         "[1;5A": "MOVE_UP",
+        "[5A": "MOVE_UP",
         "[1;5B": "MOVE_DOWN",
+        "[5B": "MOVE_DOWN",
         "[Z": "OUTDENT",
         "OP": "HELP",
         "[11~": "HELP",
         "[A": "UP",
+        "OA": "UP",
         "[B": "DOWN",
+        "OB": "DOWN",
         "[C": "RIGHT",
+        "OC": "RIGHT",
         "[D": "LEFT",
+        "OD": "LEFT",
         "[I": "FOCUS_IN",
         "[O": "FOCUS_OUT",
     }
