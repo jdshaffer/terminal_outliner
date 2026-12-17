@@ -4,27 +4,6 @@
 # 2026-12-18
 # ===================================================================================
 # A lightweight, dependency-free terminal outliner written in standard Python 3.
-# Supports modeless editing, branch folding, and seamless conversion between
-# tab-indented plain text (.txt) and OPML (.opml) files.
-# 
-# ===================================================================================
-#
-# REQUIREMENTS
-#    - Python 3.9+ (uses only built-in standard library modules
-#    - Linux or MacOS terminal
-#
-# IN-PROGRAM HELP
-#    - Press ctrl-g for onscreen help
-# 
-# ===================================================================================
-
-
-# ===================================================================================
-# outliner.py -— A Portable Terminal Outliner
-# Jeffrey D. Shaffer & Gemini
-# 2026-12-18
-# ===================================================================================
-# A lightweight, dependency-free terminal outliner written in standard Python 3.
 # Supports modeless editing, branch folding, word wrapping, and seamless conversion
 # between tab-indented plain text (.txt) and OPML (.opml) files.
 #
